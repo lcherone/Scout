@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixtureJiraIssue, fixturePullRequest } from "../../src/fixtures.js";
-import { branchNameFor, compileCodeReviewPrompt, compileStartTicketPrompt } from "../../src/prompts.js";
+import { branchNameFor, compileCodeReviewPrompt, compileStartTicketPrompt, formatToolResult } from "../../src/prompts.js";
 
 describe("prompt compilation", () => {
   it("builds the canonical branch name exactly", () => {
@@ -68,5 +68,20 @@ describe("prompt compilation", () => {
     expect(prompt.length).toBeLessThan(30_000);
     expect(prompt).toContain("42 additional changed files retained in source memory");
     expect(prompt).not.toContain("src/file-66.ts");
+  });
+
+  it("formats Stoker deployment records as a compact readable list", () => {
+    const output = formatToolResult({
+      tool: "stoker", action: "list", target: "atlas-demo", stdout: "retained raw output", exitCode: 0, durationMs: 4_556,
+      records: [
+        { Handle: "atlas-demo", Alias: "staging", Status: "deployed", Branch: "main", Machine: "demo-host" },
+        { Handle: "atlas-demo", Alias: "review", Status: "updating", Branch: "DEMO-1042", Machine: "demo-host" },
+      ],
+    });
+    expect(output).toBe("Stoker · staging deployments\nTarget: atlas-demo · 2 found · 4.6s\n\n- staging — deployed · main · demo-host\n- review — updating · DEMO-1042 · demo-host");
+    expect(output).not.toContain("Exit code");
+    expect(output).not.toContain("retained raw output");
+    expect(formatToolResult({ tool: "stoker", action: "list", target: "atlas-demo", stdout: "0 list records\nNo matching records.", records: [], durationMs: 3_500 }))
+      .toBe("Stoker · staging deployments\nTarget: atlas-demo · 0 found · 3.5s\n\nNo matching records.");
   });
 });

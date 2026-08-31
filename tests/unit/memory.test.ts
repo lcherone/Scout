@@ -3,6 +3,27 @@ import { openDatabase } from "../../src/database.js";
 import { MemoryStore } from "../../src/memory.js";
 
 describe("memory store", () => {
+  it("searches complete Knowledge records with collection scoping and weighted match reasons", () => {
+    const database = openDatabase(":memory:");
+    const memory = new MemoryStore(database);
+    const project = memory.upsertEntity({ kind: "project", canonicalKey: "project:soho-home", name: "Soho Home", data: { branchAlias: "sh" } });
+    const ticket = memory.upsertEntity({ kind: "jira_ticket", canonicalKey: "jira:SS-6803", name: "SS-6803", title: "SS-6803 — Address line limit", data: { description: "Seko warehouse carrier addresses have a 35 character limit.", reporter: "Rebecca Hone", commit: "12c596e0f02310ed870505b03728ae740d3ba777" } });
+    const other = memory.upsertEntity({ kind: "jira_ticket", canonicalKey: "jira:SS-7000", name: "SS-7000", title: "Unrelated task", data: { description: "A separate concern in release 12." } });
+    memory.attachAlias(ticket.id, "carrier-cutoff");
+    memory.addFact({ entityId: ticket.id, category: "requester", text: "Megan Hetherington", origin: "source" });
+    memory.linkEntities(ticket.id, "belongs_to", project.id);
+
+    expect(memory.searchKnowledgeEntities("address line limit", "jira_ticket")).toEqual([expect.objectContaining({ id: ticket.id, matchSummary: expect.stringContaining("title or ID") })]);
+    expect(memory.searchKnowledgeEntities("Seko warehouses", "jira_ticket")).toEqual([expect.objectContaining({ id: ticket.id, matchSummary: expect.stringContaining("record details") })]);
+    expect(memory.searchKnowledgeEntities("Megan Hetherington", "jira_ticket")).toEqual([expect.objectContaining({ id: ticket.id, matchSummary: expect.stringContaining("known facts") })]);
+    expect(memory.searchKnowledgeEntities("carrier cutoff", "jira_ticket")).toEqual([expect.objectContaining({ id: ticket.id, matchSummary: expect.stringContaining("aliases") })]);
+    expect(memory.searchKnowledgeEntities("Soho Home", "jira_ticket")).toEqual([expect.objectContaining({ id: ticket.id, matchSummary: expect.stringContaining("connections") })]);
+    expect(memory.searchKnowledgeEntities("Megan Hetherington", "project")).toEqual([]);
+    expect(memory.searchKnowledgeEntities("separate concern", "jira_ticket")).toEqual([expect.objectContaining({ id: other.id })]);
+    expect(memory.searchKnowledgeEntities("12c596e0f02310ed870505b03728ae740d3ba777", "jira_ticket")).toEqual([expect.objectContaining({ id: ticket.id })]);
+    database.close();
+  });
+
   it("keeps repeated entity, relationship, fact and snapshot ingestion idempotent", () => {
     const database = openDatabase(":memory:");
     const memory = new MemoryStore(database);
@@ -32,12 +53,27 @@ describe("memory store", () => {
     expect(memory.resolveAlias("atlas")?.id).toBe(entity.id);
     expect(memory.getEntity(entity.id)?.data).toEqual({ branchAlias: "atlas" });
     expect(memory.search("Atlas Demo Store")).toContainEqual(expect.objectContaining({ refId: entity.id, title: "Atlas Demo Store" }));
+    const unrelated = memory.upsertEntity({ kind: "github_pull_request", canonicalKey: "github:example/noisy#1", name: "What we know about another store", data: { description: "Generic knowledge about a demo." } });
+    expect(memory.searchKnowledge("What do we know about Atlas Demo Store?")).toEqual([expect.objectContaining({ id: entity.id })]);
+    expect(memory.searchKnowledge("What do we know about Atlas Demo Store?")).not.toContainEqual(expect.objectContaining({ id: unrelated.id }));
     const session = memory.ensureSession(undefined, "First question");
     expect(memory.ensureSession(session, "Follow-up")).toBe(session);
-    memory.recordInteraction({ sessionId: session, question: "What do we know about Atlas Demo Store?", plan: [], context: {}, result: { raw: "must-not-enter-search-index" } });
+    memory.recordInteraction({ sessionId: session, question: "Make Rules enable/disable look like Intents", plan: [], context: {}, result: { summary: "No Status/date plus green/red enabled/disabled toggling." } });
     const interactionHit = memory.search("Atlas Demo Store").find(({ kind }) => kind === "interaction");
-    expect(interactionHit?.body).toBe("What do we know about Atlas Demo Store?");
-    expect(interactionHit?.body).not.toContain("must-not-enter-search-index");
+    expect(interactionHit).toBeUndefined();
+    expect(memory.searchInteractions("what do you know about Make Rules enable/disable?"))
+      .toEqual([expect.objectContaining({ id: expect.any(String), sessionId: session, question: "Make Rules enable/disable look like Intents" })]);
+    expect(memory.searchInteractions("what do you know status/date plus green/red toggle"))
+      .toEqual([expect.objectContaining({ summary: "No Status/date plus green/red enabled/disabled toggling." })]);
+    expect(memory.searchInteractions("what do you know about Atlas Demo Store?"))
+      .toEqual([]);
+
+    const homepageSession = memory.ensureSession(undefined, "Expand homepage suggestions");
+    const homepageInteraction = memory.recordInteraction({ sessionId: homepageSession, question: "Expand homepage suggestions with more actions", plan: [], context: {}, result: { summary: "Added contextual detection and identifier parsing." } });
+    const prSession = memory.ensureSession(undefined, "Inspect a pull request");
+    memory.recordInteraction({ sessionId: prSession, question: "Inspect PR 3433", plan: [], context: {}, result: { output: "GitHub PR evidence", entities: [{ name: "Mobile expanded icon" }, { name: "Homepage spacing" }, { name: "Quick Search & Suggestions" }] } });
+    expect(memory.searchInteractions("what do you know about Expand homepage suggestions"))
+      .toEqual([expect.objectContaining({ id: homepageInteraction, sessionId: homepageSession })]);
     database.close();
   });
 });

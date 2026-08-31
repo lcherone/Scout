@@ -16,8 +16,8 @@
       </div>
     </form>
 
-    <div class="examples" aria-label="Example requests">
-      {% for suggestion in suggestions %}<button type="button" data-example="{{ suggestion.prompt }}">{{ suggestion.label }}</button>{% endfor %}
+    <div class="examples" aria-label="Suggested requests" aria-live="polite">
+      {% for suggestion in suggestions %}<button type="button" data-example="{{ suggestion.prompt }}"><span>{{ suggestion.label }}</span></button>{% endfor %}
     </div>
     <script type="application/json" id="suggestion-catalog">{{ suggestionCatalogJson | safe }}</script>
 
@@ -29,22 +29,5 @@
     </div>
   </main>
 
-  <footer class="landing-footer">
-    <nav aria-label="Scout sections">
-      <a href="/knowledge">Knowledge</a>
-      <a href="/intents">Intents</a>
-      <a href="/tools">Tools</a>
-      <a href="/rules">Rules</a>
-      <a href="/mcp">MCP</a>
-      <a href="/history">History</a>
-      <a href="/settings">Settings</a>
-    </nav>
-    <div class="integration-status" aria-label="Integration status">
-      {% set integrationLabels = { jira: "Jira", github: "GitHub", openai: "OpenAI", mcp: "MCP" } %}
-      {% for name, available in integrations %}
-        <span><i class="status-dot {{ 'status-ok' if available else 'status-off' }}"></i>{{ integrationLabels[name] }}</span>
-      {% endfor %}
-    </div>
-  </footer>
 </div>
 {% endblock %}

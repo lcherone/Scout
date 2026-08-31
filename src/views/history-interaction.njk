@@ -6,7 +6,7 @@
   <header class="page-title"><h1>{{ interaction.question }}</h1><p>{{ interaction.createdAt }} · provider {{ interaction.providerUsed or 'local' }}</p></header>
   {% if branch | length > 1 %}<article class="panel"><header class="panel-header"><h2>Ancestor branch</h2><span>{{ branch | length }}</span></header><div class="panel-body"><ol class="conversation-tree">{% for item in branch %}<li class="{{ 'current' if item.id == interaction.id else '' }}"><span>{{ loop.index }}</span><div><strong>{{ 'Current request' if item.id == interaction.id else 'Earlier request' }}</strong><p>{{ item.question }}</p></div></li>{% endfor %}</ol></div></article>{% endif %}
   <article class="panel history-output"><header class="panel-header"><h2>{{ result.outputTitle or 'Stored result' }}</h2><span>{{ result.plan | length if result.plan else 0 }} intents</span></header><div class="panel-body"><pre class="output">{{ result.output or result.summary or 'No stored output.' }}</pre></div></article>
-  <article class="panel"><header class="panel-header"><h2>Recorded context</h2><span>drill-down</span></header><div class="panel-body"><details><summary>Show plan and resolved context</summary><pre class="history-json">{{ planJson }}
+  <article class="panel history-context"><header class="panel-header"><h2>Recorded context</h2><span>drill-down</span></header><div class="panel-body"><details><summary>Show plan and resolved context</summary><pre class="history-json">{{ planJson }}
 
 {{ contextJson }}</pre></details></div></article>
 </main>

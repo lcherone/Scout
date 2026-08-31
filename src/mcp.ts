@@ -25,6 +25,13 @@ const schemas = {
   unlink: z.object({ relationshipId: z.string().uuid() }),
   id: z.object({ id: z.string().trim().min(1).max(160) }),
   definition: z.object({ definition: z.record(z.string(), z.unknown()) }),
+  ruleSuggestion: z.object({
+    instruction: z.string().trim().min(4).max(10_000),
+    name: z.string().trim().min(2).max(100).optional(),
+    scope: z.enum(["global", "intent", "project", "repository", "person", "tool"]).default("global"),
+    targets: z.array(z.string().trim().min(1).max(160)).max(30).default([]),
+    priority: z.number().int().min(-100).max(100).default(0),
+  }),
   intentTest: z.object({ definition: z.record(z.string(), z.unknown()).optional(), id: z.string().optional(), text: z.string().trim().min(1).max(10_000) }),
   ruleTest: z.object({ definition: z.record(z.string(), z.unknown()).optional(), id: z.string().optional(), context: z.object({ intents: z.array(z.string()).default([]), projects: z.array(z.string()).default([]), repositories: z.array(z.string()).default([]), people: z.array(z.string()).default([]), tools: z.array(z.string()).default([]) }) }),
   toolTest: z.object({ definition: z.record(z.string(), z.unknown()).optional(), id: z.string().optional(), action: z.string().trim().min(1), target: z.string().trim().min(1) }),
@@ -63,6 +70,7 @@ export const mcpToolDefinitions: McpToolDefinition[] = [
   tool("intents.validate", "Validate an intent without persistence.", schemas.definition),
   tool("intents.test", "Mock-test an intent without external calls.", schemas.intentTest),
   ...["rules.create", "rules.update"].map((name) => tool(name, "Validate and persist a rule definition.", schemas.definition, false)),
+  tool("rules.suggest", "Remember a natural-language coding constraint as a durable disabled rule suggestion for review. Repeated identical suggestions are deduplicated and suggestions are never enabled automatically.", schemas.ruleSuggestion, false),
   tool("rules.enable", "Enable a validated rule.", schemas.toggle, false),
   tool("rules.disable", "Disable a rule.", schemas.toggle, false),
   tool("rules.validate", "Validate a rule without persistence.", schemas.definition),
@@ -132,6 +140,7 @@ export class ScoutMcpService {
       case "rules.get": return this.configGet(this.services.rules.get(schemas.id.parse(input).id), "filename");
       case "rules.create":
       case "rules.update": return { rule: this.without(this.services.rules.save(ruleSchema.parse(schemas.definition.parse(input).definition)), "filename") };
+      case "rules.suggest": return this.suggestRule(schemas.ruleSuggestion.parse(input));
       case "rules.enable": return { rule: this.without(this.services.rules.setEnabled(schemas.toggle.parse(input).id, true), "filename") };
       case "rules.disable": return { rule: this.without(this.services.rules.setEnabled(schemas.toggle.parse(input).id, false), "filename") };
       case "rules.validate": return this.validation(ruleSchema.safeParse(schemas.definition.parse(input).definition));
@@ -271,6 +280,42 @@ export class ScoutMcpService {
     const definition = input.definition ?? this.services.rules.get(input.id ?? "");
     if (!definition) throw new Error("Rule not found.");
     return this.services.rules.preview(definition, input.context);
+  }
+
+  private suggestRule(input: z.infer<typeof schemas.ruleSuggestion>) {
+    if (input.scope !== "global" && input.targets.length === 0) throw new Error("Scoped rule suggestions need at least one exact target.");
+    const targets = input.scope === "global" ? [] : input.targets;
+    const duplicate = this.services.rules.list().find((rule) => rule.scope === input.scope
+      && rule.body === input.instruction
+      && [...rule.targets].sort().join("\n") === [...targets].sort().join("\n"));
+    if (duplicate) return {
+      rule: this.without(duplicate, "filename"),
+      suggested: true,
+      saved: false,
+      duplicate: true,
+      requiresReview: !duplicate.enabled,
+      message: duplicate.enabled ? "An identical enabled rule already exists." : "An identical disabled rule suggestion already exists and remains ready for review.",
+    };
+
+    const name = input.name ?? input.instruction.replace(/\s+/g, " ").slice(0, 100);
+    const words = name.toLowerCase().match(/[a-z0-9]+/g)?.slice(0, 8) ?? [];
+    let baseId = words.join("-").slice(0, 64).replace(/-+$/g, "");
+    if (!/^[a-z]/.test(baseId)) baseId = `rule-${baseId}`.slice(0, 64).replace(/-+$/g, "");
+    if (baseId.length < 2) baseId = "remembered-guidance";
+    let id = baseId;
+    for (let suffix = 2; this.services.rules.get(id); suffix += 1) {
+      const ending = `-${suffix}`;
+      id = `${baseId.slice(0, 64 - ending.length).replace(/-+$/g, "")}${ending}`;
+    }
+    const rule = this.services.rules.save({ id, name, enabled: false, priority: input.priority, scope: input.scope, targets, body: input.instruction });
+    return {
+      rule: this.without(rule, "filename"),
+      suggested: true,
+      saved: true,
+      duplicate: false,
+      requiresReview: true,
+      message: "Saved as a disabled rule suggestion. Review and test it in Scout Rules, then enable it explicitly.",
+    };
   }
 
   private testTool(input: z.infer<typeof schemas.toolTest>) {

@@ -10,7 +10,7 @@ function structured(value: unknown): Record<string, unknown> {
 export function createMcpServer(services: ScoutServices) {
   const handlers = new ScoutMcpService(services);
   const server = new McpServer({ name: "scout", version: "0.1.0" }, {
-    instructions: "Scout provides local task context and durable write-back. Knowledge is deny-by-default: request one exact entity ID, canonical key or exposed alias. context.build includes only explicitly referenced, separately exposed items. MCP-created entities, facts and links remain private until the user exposes them in Scout. Never request or store credentials.",
+    instructions: "Scout provides local task context and durable write-back. Knowledge is deny-by-default: request one exact entity ID, canonical key or exposed alias. context.build includes only explicitly referenced, separately exposed items. MCP-created entities, facts and links remain private until the user exposes them in Scout. When the user states a lasting coding constraint or asks you not to repeat a behaviour, use rules.suggest to remember a disabled proposal for review; never enable it automatically. Never request or store credentials.",
   });
 
   for (const definition of handlers.listTools()) {

@@ -30,6 +30,41 @@ function clipped(value: string, limit = 1_200): string {
   return normalized.length > limit ? `${normalized.slice(0, limit)}…` : normalized;
 }
 
+function toolDuration(durationMs?: number): string | undefined {
+  if (durationMs === undefined) return undefined;
+  return durationMs >= 1_000 ? `${(durationMs / 1_000).toFixed(1)}s` : `${durationMs}ms`;
+}
+
+export function formatToolResult(result: ToolFixtureResult): string {
+  if (result.tool !== "stoker") {
+    return `${result.tool} result\nAction: ${result.action}\nTarget: ${result.target}${result.exitCode !== undefined ? `\nExit code: ${result.exitCode}` : ""}${result.durationMs !== undefined ? `\nDuration: ${result.durationMs}ms` : ""}\n${result.stdout || result.stderr || "No output returned."}`;
+  }
+
+  const labels: Record<string, string> = {
+    list: "staging deployments", local: "local deployments", sites: "sites", domains: "domains", servers: "servers", users: "users", jobs: "jobs", records: "DNS records", associations: "site associations", deployment_groups: "deployment groups", commands: "command catalog", version: "version",
+  };
+  const records = result.records ?? [];
+  const duration = toolDuration(result.durationMs);
+  const outcome = result.records !== undefined ? `${records.length} found` : undefined;
+  const summary = [`Target: ${result.target}`, outcome, duration].filter(Boolean).join(" · ");
+  let lines: string[];
+  if (records.length && ["list", "local"].includes(result.action)) {
+    lines = records.map((row) => {
+      const alias = row.Alias || row.Handle || "unnamed";
+      const details = [row.Status, row.Branch, row.Machine].filter(Boolean).join(" · ");
+      return `- ${alias}${details ? ` — ${details}` : ""}`;
+    });
+  } else if (records.length) {
+    lines = records.map((row) => `- ${Object.values(row).filter(Boolean).slice(0, 4).join(" · ")}`);
+  } else if (result.records !== undefined) {
+    lines = ["No matching records."];
+  } else {
+    const output = result.stdout || result.stderr || "No matching records.";
+    lines = output.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => `- ${line}`);
+  }
+  return `Stoker · ${labels[result.action] ?? result.action.replaceAll("_", " ")}\n${summary}\n\n${lines.join("\n")}`;
+}
+
 function jiraEvidence(issue: JiraIssue): string {
   const shown = issue.comments.slice(0, 25);
   const comments = shown.map((comment) =>
@@ -124,7 +159,7 @@ export function compileCombinedOutput(input: {
   }
   if (input.operations.some(({ id }) => id === "tool_action")) {
     for (const result of input.toolResults ?? (input.toolResult ? [input.toolResult] : [])) {
-      outputs.push(`${result.tool} result\nAction: ${result.action}\nTarget: ${result.target}${result.exitCode !== undefined ? `\nExit code: ${result.exitCode}` : ""}${result.durationMs !== undefined ? `\nDuration: ${result.durationMs}ms` : ""}\n${result.stdout || result.stderr || "No output returned."}`);
+      outputs.push(formatToolResult(result));
     }
   }
   if (input.knowledgeAnswer) outputs.push(`Local knowledge\n${input.knowledgeAnswer}`);
@@ -145,7 +180,7 @@ export function compileCombinedOutput(input: {
   }
 
   return {
-    title: input.operations.length > 1 ? "Compiled multi-intent output" : "Compiled output",
+    title: "Result",
     text: outputs.join("\n\n---\n\n"),
   };
 }

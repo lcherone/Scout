@@ -159,6 +159,22 @@ const migrations = [
     ALTER TABLE facts ADD COLUMN mcp_exposed INTEGER NOT NULL DEFAULT 0 CHECK(mcp_exposed IN (0, 1));
     ALTER TABLE relationships ADD COLUMN mcp_exposed INTEGER NOT NULL DEFAULT 0 CHECK(mcp_exposed IN (0, 1));
   `,
+  `
+    DELETE FROM search_index WHERE kind = 'interaction';
+    INSERT INTO search_index (kind, ref_id, title, body)
+      SELECT 'interaction', id, question, question || char(10) || result_json FROM interactions;
+  `,
+  `
+    DELETE FROM search_index WHERE kind = 'interaction';
+    INSERT INTO search_index (kind, ref_id, title, body)
+      SELECT 'interaction', id, question,
+        question || char(10) || CASE
+          WHEN json_extract(result_json, '$.summary') IS NOT NULL OR json_extract(result_json, '$.output') IS NOT NULL
+            THEN COALESCE(json_extract(result_json, '$.summary'), '') || char(10) || COALESCE(json_extract(result_json, '$.output'), '')
+          ELSE result_json
+        END
+      FROM interactions;
+  `,
 ];
 
 export function openDatabase(filename: string): Database.Database {

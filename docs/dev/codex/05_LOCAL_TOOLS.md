@@ -83,6 +83,20 @@ Read operations initially:
 
 Any write such as branch creation must be explicit and classified write.
 
+## GitHub PR evidence
+
+The built-in `github_pr` adapter uses the authenticated `gh` CLI through fixed `shell:false` read contracts. It accepts a full GitHub PR URL, `owner/repository#number`, or a PR number resolved against the current repository.
+
+Read actions:
+
+- `inspect` returns the exact head SHA, branches, files, commits, reviews and check rollup;
+- `diff` returns the complete PR patch;
+- `checks` returns current CI state, workflow and links;
+- `threads` resolves the exact PR identity before using a parameterized GraphQL query for unresolved review threads;
+- `package_chain` identifies changed dependency manifests/lockfiles, pin evidence and only linked PR URLs that GitHub successfully resolves.
+
+The adapter never comments, approves, merges, closes or mutates a pull request. PR-like text is not reported as a linked PR unless a read-only `gh pr view` confirms it.
+
 ## Generic webpage reader
 
 Implement a small generic HTTP read adapter so a tool can accept a URL and return normalized readable content.

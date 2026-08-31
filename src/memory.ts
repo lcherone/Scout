@@ -26,6 +26,14 @@ export interface KnowledgeHit {
   summary: string;
 }
 
+export interface InteractionHit {
+  id: string;
+  sessionId: string;
+  question: string;
+  summary: string;
+  createdAt: string;
+}
+
 export interface EntityDetail extends MemoryEntity {
   aliases: Array<{ id: string; alias: string; mcpExposed: boolean }>;
   facts: Array<{ id: string; category: string; text: string; origin: string; mcpExposed: boolean }>;
@@ -44,6 +52,8 @@ export interface KnowledgeProposal {
 }
 
 export interface EntityListItem { id: string; kind: string; name: string; title?: string; canonicalKey: string; updatedAt: string; factCount: number; relationshipCount: number; mcpExposed: boolean; }
+
+export interface KnowledgeSearchResult extends EntityListItem { matchSummary: string; score: number; }
 
 export interface McpKnowledgeRecord {
   id: string;
@@ -461,7 +471,7 @@ export class MemoryStore {
     const id = input.id ?? randomUUID();
     this.database.prepare(`INSERT INTO interactions (id, session_id, parent_interaction_id, question, plan_json, context_json, result_json, provider_used, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, input.sessionId, input.parentInteractionId ?? null, input.question, JSON.stringify(input.plan), JSON.stringify(input.context), JSON.stringify(input.result), input.providerUsed ?? null, now());
-    this.index("interaction", id, input.question, input.question);
+    this.index("interaction", id, input.question, `${input.question}\n${this.interactionSearchText(input.result)}`);
     return id;
   }
 
@@ -548,20 +558,115 @@ export class MemoryStore {
   }
 
   searchKnowledge(query: string, limit = 8): KnowledgeHit[] {
-    const terms = query.toLowerCase().match(/[a-z0-9]+/g)?.filter((term) => term.length > 1).slice(0, 8) ?? [];
+    const stopWords = new Set(["about", "do", "find", "in", "know", "knowledge", "local", "me", "please", "remembered", "scout", "show", "tell", "the", "we", "what"]);
+    const words = query.toLowerCase().match(/[a-z0-9]+/g)?.filter((term) => term.length > 1) ?? [];
+    const meaningful = words.filter((term) => !stopWords.has(term));
+    const terms = (meaningful.length ? meaningful : words).slice(0, 8);
     if (!terms.length) return [];
-    const match = terms.map((term) => `"${term}"*`).join(" OR ");
+    const match = terms.map((term) => `"${term}"*`).join(" AND ");
     const hits = this.database.prepare("SELECT kind, ref_id AS refId, title, body FROM search_index WHERE search_index MATCH ? AND kind = 'entity' ORDER BY rank LIMIT ?").all(match, limit) as SearchHit[];
     return hits
-      .map(({ refId }) => this.getEntity(refId))
-      .filter((entity): entity is MemoryEntity => Boolean(entity))
+      .map(({ refId }) => this.knowledgeHit(refId))
+      .filter((hit): hit is KnowledgeHit => Boolean(hit))
       .slice(0, limit)
-      .map((entity) => ({
-        id: entity.id,
-        kind: entity.kind,
-        title: entity.title ?? entity.name,
-        summary: this.entitySummary(entity),
+  }
+
+  searchKnowledgeEntities(query: string, kind?: string, limit = 50): KnowledgeSearchResult[] {
+    const queryTerms = this.interactionTerms(query);
+    if (!queryTerms.length) return [];
+    const rows = this.database.prepare(`
+      SELECT e.id, e.kind, e.name, e.title, e.canonical_key AS canonicalKey, e.data_json AS dataJson,
+        e.updated_at AS updatedAt, e.mcp_exposed AS mcpExposed,
+        (SELECT COUNT(*) FROM facts f WHERE f.entity_id = e.id) AS factCount,
+        (SELECT COUNT(*) FROM relationships r WHERE r.from_entity_id = e.id OR r.to_entity_id = e.id) AS relationshipCount,
+        COALESCE((SELECT group_concat(a.alias, ' ') FROM aliases a WHERE a.entity_id = e.id), '') AS aliases,
+        COALESCE((SELECT group_concat(f.category || ' ' || f.text, ' ') FROM facts f WHERE f.entity_id = e.id), '') AS facts,
+        COALESCE((SELECT group_concat(value, ' ') FROM (
+          SELECT r.relation || ' ' || linked.name || ' ' || COALESCE(linked.title, '') || ' ' || linked.canonical_key AS value
+          FROM relationships r JOIN entities linked ON linked.id = r.to_entity_id WHERE r.from_entity_id = e.id
+          UNION ALL
+          SELECT r.relation || ' ' || linked.name || ' ' || COALESCE(linked.title, '') || ' ' || linked.canonical_key AS value
+          FROM relationships r JOIN entities linked ON linked.id = r.from_entity_id WHERE r.to_entity_id = e.id
+        )), '') AS relationships,
+        COALESCE((SELECT group_concat(s.provider || ' ' || s.kind || ' ' || s.external_key, ' ')
+          FROM entity_sources es JOIN source_snapshots s ON s.id = es.source_snapshot_id WHERE es.entity_id = e.id), '') AS sources
+      FROM entities e WHERE (? IS NULL OR e.kind = ?)
+    `).all(kind ?? null, kind ?? null) as Array<Omit<EntityListItem, "mcpExposed"> & { dataJson: string; aliases: string; facts: string; relationships: string; sources: string; mcpExposed: number }>;
+    const requiredMatches = queryTerms.length <= 3 ? queryTerms.length : Math.max(3, Math.ceil(queryTerms.length * 0.65));
+    const normalizedQuery = query.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const fieldDefinitions = [
+      { key: "identity", label: "title or ID", weight: 12 },
+      { key: "aliases", label: "aliases", weight: 10 },
+      { key: "facts", label: "known facts", weight: 8 },
+      { key: "details", label: "record details", weight: 7 },
+      { key: "relationships", label: "connections", weight: 5 },
+      { key: "sources", label: "source references", weight: 4 },
+    ] as const;
+    return rows.flatMap((row) => {
+      const fields = {
+        identity: `${row.id} ${row.canonicalKey} ${row.name} ${row.title ?? ""}`,
+        aliases: row.aliases,
+        facts: row.facts,
+        details: row.dataJson,
+        relationships: row.relationships,
+        sources: row.sources,
+      };
+      const termSets = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, new Set(this.interactionTerms(value, false))])) as Record<keyof typeof fields, Set<string>>;
+      const matchesTerm = (terms: Set<string>, queryTerm: string) => [...terms].some((term) => term === queryTerm || (queryTerm.length >= 4 && term.length >= 4 && (term.startsWith(queryTerm) || queryTerm.startsWith(term))));
+      const matchedTerms = new Set<string>();
+      const sourceMatches = fieldDefinitions.map((field) => {
+        const matches = queryTerms.filter((term) => matchesTerm(termSets[field.key], term));
+        matches.forEach((term) => matchedTerms.add(term));
+        return { ...field, matches: matches.length };
+      }).filter(({ matches }) => matches > 0);
+      if (matchedTerms.size < requiredMatches) return [];
+      const phraseBonus = normalizedQuery && Object.entries(fields).some(([, value]) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").includes(normalizedQuery)) ? 20 : 0;
+      const score = phraseBonus + queryTerms.reduce((total, term) => total + Math.max(...fieldDefinitions.map((field) => matchesTerm(termSets[field.key], term) ? field.weight : 0)), 0);
+      const matchSummary = `Matched ${sourceMatches.sort((left, right) => right.matches * right.weight - left.matches * left.weight).slice(0, 2).map(({ label }) => label).join(" and ")}`;
+      return [{ id: row.id, kind: row.kind, name: row.name, title: row.title, canonicalKey: row.canonicalKey, updatedAt: row.updatedAt, factCount: row.factCount, relationshipCount: row.relationshipCount, mcpExposed: Boolean(row.mcpExposed), matchSummary, score }];
+    }).sort((left, right) => right.score - left.score || (left.title ?? left.name).localeCompare(right.title ?? right.name)).slice(0, limit);
+  }
+
+  searchInteractions(query: string, limit = 5): InteractionHit[] {
+    const queryTerms = this.interactionTerms(query);
+    if (!queryTerms.length) return [];
+    const match = queryTerms.map((term) => `"${term}"*`).join(" OR ");
+    const candidates = this.database.prepare(`
+      SELECT i.id, i.session_id AS sessionId, i.question, i.result_json AS resultJson, i.created_at AS createdAt
+      FROM search_index s JOIN interactions i ON i.id = s.ref_id
+      WHERE s.search_index MATCH ? AND s.kind = 'interaction'
+      ORDER BY s.rank LIMIT ?
+    `).all(match, Math.max(limit * 12, 48)) as Array<{ id: string; sessionId: string; question: string; resultJson: string; createdAt: string }>;
+    const requiredMatches = queryTerms.length <= 4 ? queryTerms.length : Math.max(4, Math.ceil(queryTerms.length * 0.7));
+    const eligible = candidates
+      .filter(({ question }) => !this.isKnowledgeLookup(question))
+      .map((candidate) => {
+        const result = JSON.parse(candidate.resultJson) as unknown;
+        const questionTerms = new Set(this.interactionTerms(candidate.question, false));
+        const resultText = this.interactionSearchText(result);
+        const resultTerms = new Set(this.interactionTerms(resultText, false));
+        const questionMatches = queryTerms.filter((term) => questionTerms.has(term)).length;
+        const resultMatches = queryTerms.filter((term) => resultTerms.has(term)).length;
+        const matches = new Set(queryTerms.filter((term) => questionTerms.has(term) || resultTerms.has(term))).size;
+        return { candidate, result, matches, questionMatches, score: matches * 10 + questionMatches * 3 + resultMatches };
+      })
+      .filter(({ matches }) => matches >= requiredMatches)
+      .sort((left, right) => right.score - left.score || right.candidate.createdAt.localeCompare(left.candidate.createdAt));
+    const directPromptMatches = eligible.filter(({ questionMatches }) => questionMatches >= requiredMatches);
+    return (directPromptMatches.length ? directPromptMatches : eligible)
+      .slice(0, limit)
+      .map(({ candidate, result }) => ({
+        id: candidate.id,
+        sessionId: candidate.sessionId,
+        question: candidate.question,
+        summary: this.interactionSummary(result),
+        createdAt: candidate.createdAt,
       }));
+  }
+
+  knowledgeHit(entityId: string): KnowledgeHit | undefined {
+    const entity = this.getEntity(entityId);
+    return entity ? { id: entity.id, kind: entity.kind, title: entity.title ?? entity.name, summary: this.entitySummary(entity) } : undefined;
   }
 
   counts(): { projects: number; tickets: number; people: number; recent: number; total: number } {
@@ -580,6 +685,53 @@ export class MemoryStore {
   private index(kind: string, refId: string, title: string, body: string): void {
     this.database.prepare("DELETE FROM search_index WHERE kind = ? AND ref_id = ?").run(kind, refId);
     this.database.prepare("INSERT INTO search_index (kind, ref_id, title, body) VALUES (?, ?, ?, ?)").run(kind, refId, title, body);
+  }
+
+  private interactionTerms(value: string, removeStopWords = true): string[] {
+    const stopWords = new Set(["about", "and", "can", "could", "do", "for", "from", "in", "know", "knowledge", "local", "me", "of", "please", "plus", "remember", "remembered", "scout", "show", "tell", "the", "this", "to", "we", "what", "you"]);
+    const words = value.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+    return [...new Set(words
+      .filter((word) => word.length > 1 && (!removeStopWords || !stopWords.has(word)))
+      .map((word) => {
+        let stem = word;
+        if (stem.length > 5 && stem.endsWith("ing")) stem = stem.slice(0, -3);
+        else if (stem.length > 4 && stem.endsWith("ed")) stem = stem.slice(0, -2);
+        else if (stem.length > 4 && stem.endsWith("es")) stem = stem.slice(0, -2);
+        else if (stem.length > 3 && stem.endsWith("s")) stem = stem.slice(0, -1);
+        if (stem.length > 4 && stem.endsWith("e")) stem = stem.slice(0, -1);
+        return stem;
+      }))];
+  }
+
+  private interactionResultText(value: unknown, depth = 0): string {
+    if (depth > 6 || value === null || value === undefined) return "";
+    if (typeof value === "string") return value;
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    if (Array.isArray(value)) return value.map((item) => this.interactionResultText(item, depth + 1)).filter(Boolean).join("\n");
+    if (typeof value === "object") return Object.values(value as Record<string, unknown>).map((item) => this.interactionResultText(item, depth + 1)).filter(Boolean).join("\n");
+    return "";
+  }
+
+  private interactionSearchText(result: unknown): string {
+    if (result && typeof result === "object") {
+      const record = result as Record<string, unknown>;
+      const preferred = [record.summary, record.output].filter((value): value is string => typeof value === "string" && Boolean(value.trim()));
+      if (preferred.length) return preferred.join("\n");
+    }
+    return this.interactionResultText(result);
+  }
+
+  private interactionSummary(result: unknown): string {
+    if (result && typeof result === "object") {
+      const record = result as Record<string, unknown>;
+      const preferred = [record.summary, record.output].find((value): value is string => typeof value === "string" && Boolean(value.trim()));
+      if (preferred) return preferred.trim().replace(/\s+/g, " ").slice(0, 1_200);
+    }
+    return this.interactionResultText(result).trim().replace(/\s+/g, " ").slice(0, 1_200) || "Stored interaction";
+  }
+
+  private isKnowledgeLookup(question: string): boolean {
+    return /\b(?:what|anything)\s+(?:do\s+)?(?:we|you)\s+(?:know|remember)|\bsearch\s+(?:local\s+)?knowledge\b/i.test(question);
   }
 
   private entitySummary(entity: MemoryEntity): string {

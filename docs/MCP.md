@@ -31,8 +31,9 @@ The installed/compiled MCP command uses live integrations by default. Add `--fix
 1. Call `context.build` with the task and optional working directory.
 2. If an exact symbol is missing, call `context.resolve`.
 3. Record durable discoveries with `memory.add_fact`, `memory.upsert` or `memory.link`.
-4. Validate intent, rule and tool changes before persisting them.
-5. Call `interactions.record` with a concise result summary at a useful completion point.
+4. When the user states a lasting coding constraint or asks you not to repeat a behaviour, call `rules.suggest`. It saves a disabled, deduplicated proposal in Rules for review; test it and enable it only with explicit approval.
+5. Validate intent, rule and tool changes before persisting or enabling them.
+6. Call `interactions.record` with a concise result summary at a useful completion point.
 
 ## Knowledge exposure
 
@@ -57,6 +58,8 @@ At the start of substantial work, call `context.build` with the user's task and 
 If relevant context appears missing, search/resolve it through Scout rather than silently assuming it does not exist.
 
 Write back durable project knowledge and useful relationships when they are discovered.
+
+When the user states a lasting coding constraint or asks you not to repeat a behaviour, call `rules.suggest`. Leave the saved suggestion disabled until the user reviews and approves it.
 ```
 
 ## Credentials

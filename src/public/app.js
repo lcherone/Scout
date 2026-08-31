@@ -1,8 +1,26 @@
+import { rankPromptSuggestions } from "./suggestion-engine.js";
+
 const prompt = document.querySelector("#prompt");
 const examples = document.querySelector(".examples");
 const catalogNode = document.querySelector("#suggestion-catalog");
 const promptMemoryKey = "scout.lastSubmittedPrompt";
 let catalog = [];
+const initialExampleButtons = examples ? [...examples.children].map((button) => button.cloneNode(true)) : [];
+
+const integrationStatus = document.querySelector(".integration-status");
+if (integrationStatus) {
+  fetch("/status/integrations", { headers: { Accept: "application/json" } })
+    .then((response) => response.ok ? response.json() : Promise.reject(new Error("Integration status request failed.")))
+    .then((statuses) => {
+      for (const name of ["jira", "github", "openai", "mcp"]) {
+        const dot = integrationStatus.querySelector(`[data-integration="${name}"] .status-dot`);
+        if (!dot || typeof statuses[name] !== "boolean") continue;
+        dot.classList.toggle("status-ok", statuses[name]);
+        dot.classList.toggle("status-off", !statuses[name]);
+      }
+    })
+    .catch(() => { /* Keep the last cached status when a background refresh fails. */ });
+}
 
 try {
   catalog = catalogNode ? JSON.parse(catalogNode.textContent ?? "[]") : [];
@@ -33,19 +51,25 @@ examples?.addEventListener("click", (event) => {
 
 function renderSuggestions(value) {
   if (!examples || !catalog.length) return;
-  const terms = value.toLowerCase().match(/[a-z0-9-]+/g) ?? [];
-  if (!terms.length) return;
-  const ranked = catalog
-    .map((suggestion) => ({ suggestion, score: terms.reduce((score, term) => score + suggestion.keywords.filter((keyword) => keyword.includes(term) || term.includes(keyword)).length, 0) }))
-    .filter(({ score }) => score > 0)
-    .sort((left, right) => right.score - left.score)
-    .slice(0, 4);
+  if (!value.trim()) {
+    examples.replaceChildren(...initialExampleButtons.map((button) => button.cloneNode(true)));
+    return;
+  }
+  const ranked = rankPromptSuggestions(catalog, value);
   if (!ranked.length) return;
-  examples.replaceChildren(...ranked.map(({ suggestion }) => {
+  examples.replaceChildren(...ranked.map((suggestion) => {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.example = suggestion.prompt;
-    button.textContent = suggestion.label;
+    button.setAttribute("aria-label", `${suggestion.label}: ${suggestion.prompt}`);
+    const label = document.createElement("span");
+    label.textContent = suggestion.label;
+    button.append(label);
+    if (suggestion.detail) {
+      const detail = document.createElement("small");
+      detail.textContent = suggestion.detail;
+      button.append(detail);
+    }
     return button;
   }));
 }
@@ -67,8 +91,33 @@ document.querySelectorAll('textarea[name="prompt"]').forEach((textarea) => {
   });
 });
 
+document.querySelectorAll("textarea[data-submit-on-enter]").forEach((textarea) => {
+  if (!(textarea instanceof HTMLTextAreaElement)) return;
+  textarea.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    textarea.form?.requestSubmit();
+  });
+});
+
 document.querySelectorAll("[data-auto-submit]").forEach((control) => {
   control.addEventListener("change", () => control.form?.requestSubmit());
+});
+
+document.querySelectorAll(".markdown-body img").forEach((image) => {
+  if (!(image instanceof HTMLImageElement)) return;
+  const showFallback = () => {
+    if (!image.isConnected) return;
+    const link = document.createElement("a");
+    link.className = "markdown-image-fallback";
+    link.href = image.src;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = `Open image: ${image.alt || "attachment"}`;
+    image.replaceWith(link);
+  };
+  if (image.complete && image.naturalWidth === 0) showFallback();
+  else image.addEventListener("error", showFallback, { once: true });
 });
 
 document.querySelectorAll("[data-copy], [data-copy-target]").forEach((copyButton) => {
@@ -76,7 +125,7 @@ document.querySelectorAll("[data-copy], [data-copy-target]").forEach((copyButton
     const selector = copyButton.getAttribute("data-copy-target");
     const source = selector ? document.querySelector(selector) : document.querySelector("[data-copy-source]");
     if (!source) return;
-    await navigator.clipboard.writeText(source.textContent ?? "");
+    await navigator.clipboard.writeText(source.getAttribute("data-copy-value") ?? source.textContent ?? "");
     copyButton.textContent = "Copied";
   });
 });

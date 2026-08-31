@@ -55,7 +55,7 @@ export function createScout(options: {
   const assistantProvider = options.assistantProvider
     ?? (config.mode === "live" && config.credentials.openai ? new OpenAIAssistantProvider(config.credentials.openai.token) : new NoneAssistantProvider());
   const assistant = new ConfigurationAssistant(assistantProvider);
-  const query = new QueryService(memory, integrations.jira, integrations.github, toolRegistry, intents, rules, usage, projects, knowledge, assistant, settings);
+  const query = new QueryService(memory, integrations.jira, integrations.github, toolRegistry, intents, rules, usage, projects, knowledge, assistant, settings, `http://127.0.0.1:${config.port}`);
 
   return {
     config,

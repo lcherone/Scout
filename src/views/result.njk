@@ -39,9 +39,9 @@
     </article>
 
     <article class="panel">
-      <header class="panel-header"><h2>{{ result.outputTitle }}</h2><span class="tag tag-success">ready</span></header>
+      <header class="panel-header"><h2>{{ result.outputTitle }}</h2></header>
       <div class="panel-body">
-        <pre class="output" data-copy-source>{{ result.output }}</pre>
+        {% if result.outputTitle == 'Relevant history' %}<div class="output output-markdown markdown-body" data-copy-source data-copy-value="{{ result.output }}">{{ result.output | markdown }}</div>{% else %}<pre class="output" data-copy-source>{{ result.output }}</pre>{% endif %}
         <div class="actions"><button class="button" type="button" data-copy>Copy</button></div>
       </div>
     </article>
@@ -71,6 +71,7 @@
       </div>
     </article>
     <article class="panel"><header class="panel-header"><h2>Relevant knowledge</h2></header><div class="panel-body">{% if result.knowledge | length %}<ul class="knowledge-list">{% for item in result.knowledge %}<li><a href="/knowledge/entity/{{ item.id }}"><strong>{{ item.title }}</strong><span>{{ item.summary }}</span><i aria-hidden="true">→</i></a></li>{% endfor %}</ul>{% else %}<p class="empty-state">No local knowledge matched.</p>{% endif %}</div></article>
+    {% if result.history | length %}<article class="panel"><header class="panel-header"><h2>Relevant history</h2><span>{{ result.history | length }}</span></header><div class="panel-body"><ul class="knowledge-list history-match-list">{% for item in result.history %}<li><a href="{{ item.url }}"><strong>{{ item.question }}</strong><span>{{ item.summary }}</span><i aria-hidden="true">→</i></a></li>{% endfor %}</ul></div></article>{% endif %}
     <article class="panel"><header class="panel-header"><h2>Rules applied</h2><span>{{ result.rules | length }}</span></header><div class="panel-body">{% if result.rules | length %}<ul class="rule-list">{% for rule in result.rules %}<li><strong>{{ rule.name }}</strong><span>{{ rule.scope }} · priority {{ rule.priority }}</span><p>{{ rule.body }}</p></li>{% endfor %}</ul>{% else %}<p class="empty-state">No rules matched.</p>{% endif %}</div></article>
     <article class="panel"><header class="panel-header"><h2>Context trace</h2><span>{{ result.trace | length }}</span></header><div class="panel-body"><details><summary>Inspect compilation order</summary><ol class="trace-list">{% for item in result.trace %}<li><span>{{ item.label }}</span>{{ item.value }}</li>{% endfor %}</ol></details></div></article>
   </aside>

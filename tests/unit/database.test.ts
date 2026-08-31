@@ -27,7 +27,7 @@ describe("database migrations", () => {
     );
 
     expect(database.pragma("foreign_keys", { simple: true })).toBe(1);
-    expect(database.prepare("SELECT count(*) AS count FROM schema_migrations").get()).toEqual({ count: 8 });
+    expect(database.prepare("SELECT count(*) AS count FROM schema_migrations").get()).toEqual({ count: 10 });
     expect(database.prepare("SELECT mcp_exposed FROM entities LIMIT 1").columns()[0]?.name).toBe("mcp_exposed");
     expect(database.prepare("SELECT name FROM pragma_table_info('interactions') WHERE name = 'parent_interaction_id'").get()).toEqual({ name: "parent_interaction_id" });
     database.close();

@@ -1,0 +1,8 @@
+<form class="composer knowledge-composer" action="{{ searchAction }}" method="get">
+  <label class="sr-only" for="knowledge-query">Search knowledge</label>
+  <textarea id="knowledge-query" name="q" rows="2" placeholder="{{ searchPlaceholder }}" data-submit-on-enter>{{ query }}</textarea>
+  <div class="composer-row">
+    <span>Searches names, IDs, descriptions, facts, aliases and connections</span>
+    <div class="knowledge-search-actions">{% if query %}<a href="{{ searchAction }}">Clear</a>{% endif %}<button class="button button-primary" type="submit">Search <span aria-hidden="true">↵</span></button></div>
+  </div>
+</form>

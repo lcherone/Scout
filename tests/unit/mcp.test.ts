@@ -87,6 +87,24 @@ describe("Scout MCP", () => {
     await mcp.call("rules.create", { definition: rule });
     expect(await mcp.call("rules.test", { id: "release-safe", context: { intents: ["release_check"] } })).toMatchObject({ matched: true });
 
+    const suggestion = await mcp.call("rules.suggest", {
+      instruction: "Do not modify source files when the user asks for investigation only.",
+      name: "Keep investigations read-only",
+      scope: "global",
+      priority: 50,
+    }) as any;
+    expect(suggestion).toMatchObject({ suggested: true, saved: true, duplicate: false, requiresReview: true, rule: { id: "keep-investigations-read-only", enabled: false, priority: 50 } });
+    expect((await mcp.call("context.build", { query: "Investigate DEMO-1042" }) as any).rules).not.toContainEqual(expect.objectContaining({ id: "keep-investigations-read-only" }));
+    expect(await mcp.call("rules.suggest", {
+      instruction: "Do not modify source files when the user asks for investigation only.",
+      name: "A duplicate name is ignored",
+      scope: "global",
+      priority: 5,
+    })).toMatchObject({ saved: false, duplicate: true, requiresReview: true, rule: { id: "keep-investigations-read-only" } });
+    await mcp.call("rules.enable", { id: "keep-investigations-read-only" });
+    expect((await mcp.call("context.build", { query: "Investigate DEMO-1042" }) as any).rules).toContainEqual(expect.objectContaining({ id: "keep-investigations-read-only", enabled: true }));
+    await expect(mcp.call("rules.suggest", { instruction: "Do not merge without approval.", scope: "repository" })).rejects.toThrow(/exact target/);
+
     const executable = { id: "custom_cli", name: "Custom CLI", description: "Read a custom executable.", enabled: true, type: "cli", command: "custom-cli", actions: { inspect: { mode: "read", args: ["inspect", "{target}"], targetPattern: "^[a-z]+$" } } };
     const saved = await mcp.call("tools.create", { definition: executable }) as any;
     expect(saved.tool).toMatchObject({ enabled: false, supported: true, tested: false });
@@ -106,6 +124,9 @@ describe("Scout MCP", () => {
     const listed = await client.listTools();
     expect(listed.tools.map(({ name }) => name)).toContain("context.build");
     expect(listed.tools.map(({ name }) => name)).toContain("memory.add_fact");
+    expect(listed.tools.map(({ name }) => name)).toContain("rules.suggest");
+    const suggestion = await client.callTool({ name: "rules.suggest", arguments: { instruction: "Do not change code during investigation-only work.", name: "Keep investigations read-only" } });
+    expect(suggestion.structuredContent).toMatchObject({ suggested: true, saved: true, requiresReview: true, rule: { enabled: false, body: "Do not change code during investigation-only work." } });
     const result = await client.callTool({ name: "memory.search", arguments: { reference: "project:missing" } });
     expect(result.structuredContent).toEqual({ available: false, message: "No MCP-exposed Knowledge matched this exact reference." });
     await client.close();

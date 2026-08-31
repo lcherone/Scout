@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
 import type { ToolRunner } from "./integrations.js";
-import type { ToolFixtureResult } from "./fixtures.js";
+import { fixturePullRequest, type ToolFixtureResult } from "./fixtures.js";
 import type { UsageStat, UsageStore } from "./usage.js";
 
 const toolActionSchema = z.object({
@@ -19,6 +19,9 @@ const toolActionSchema = z.object({
   args: z.array(z.string().trim().min(1).max(300)).min(1).max(30),
   targetPattern: z.string().trim().min(1).max(500),
 });
+
+const githubPrTargetPattern = "^(?:https://github\\.com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/pull/[1-9][0-9]*|[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*|#[1-9][0-9]*|[1-9][0-9]*)$";
+const githubPrViewFields = "number,title,state,url,isDraft,author,baseRefName,headRefName,headRefOid,reviewDecision,mergeStateStatus,mergeable,changedFiles,additions,deletions,files,commits,reviews,comments,statusCheckRollup,body,updatedAt";
 
 export const toolDefinitionSchema = z.object({
   id: z.string().trim().min(2).max(64).regex(/^[a-z][a-z0-9_-]*$/, "Use lowercase letters, numbers, underscores and hyphens."),
@@ -84,6 +87,17 @@ const builtInTools: ToolDefinition[] = [
     aliases: ["webpage", "website", "url reader"], triggers: ["read webpage", "fetch url", "read website"], type: "http", adapter: "webpage", timeoutMs: 10_000, maxOutputBytes: 262_144, allowPrivateNetwork: false,
     actions: { read: { mode: "read", inputType: "url", args: ["GET", "{target}"], targetPattern: "^https?://" } },
   },
+  {
+    id: "github_pr", name: "GitHub PR Evidence", description: "Inspect exact pull request state, diffs, checks, unresolved review threads and package-chain evidence without modifying GitHub.", enabled: true,
+    aliases: ["github pr evidence", "pr evidence", "pull request evidence"], triggers: ["inspect pr", "pr checks", "review threads", "package chain"], type: "adapter", adapter: "github_pr", timeoutMs: 60_000, maxOutputBytes: 1_000_000, allowPrivateNetwork: false,
+    actions: {
+      inspect: { mode: "read", inputType: "string", description: "Read exact PR metadata including head SHA, files, commits, reviews and current check state.", exampleTarget: "https://github.com/example-org/sample-storefront/pull/42", args: ["pr", "view", "{target}", "--json", githubPrViewFields], targetPattern: githubPrTargetPattern },
+      diff: { mode: "read", inputType: "string", description: "Read the complete pull request diff without changing the checkout.", exampleTarget: "https://github.com/example-org/sample-storefront/pull/42", args: ["pr", "diff", "{target}", "--patch"], targetPattern: githubPrTargetPattern },
+      checks: { mode: "read", inputType: "string", description: "Read current CI checks, states, workflows and links.", exampleTarget: "https://github.com/example-org/sample-storefront/pull/42", args: ["pr", "checks", "{target}", "--json", "name,state,bucket,workflow,link,description,startedAt,completedAt"], targetPattern: githubPrTargetPattern },
+      threads: { mode: "read", inputType: "string", description: "Read unresolved review threads with file, line, author, comment and URL evidence.", exampleTarget: "https://github.com/example-org/sample-storefront/pull/42", args: ["pr", "view", "{target}", "--json", "number,url"], targetPattern: githubPrTargetPattern },
+      package_chain: { mode: "read", inputType: "string", description: "Identify dependency manifests, lockfile changes, pin evidence and linked package pull requests.", exampleTarget: "https://github.com/example-org/sample-storefront/pull/42", args: ["pr", "view", "{target}", "--json", githubPrViewFields], targetPattern: githubPrTargetPattern },
+    },
+  },
 ];
 
 function fingerprint(tool: ToolDefinition): string {
@@ -121,6 +135,7 @@ function quoteGuestArgument(value: string): string { return `'${value.replaceAll
 function stripAnsi(value: string): string { return value.replace(/\u001b\[[0-9;]*m/g, ""); }
 
 export function parseStokerTable(input: string, expectedHeaders: string[]): Array<Record<string, string>> {
+  if (/\bNo results found\b/i.test(stripAnsi(input))) return [];
   const border = /^\+(?:[-=]+\+)+$/;
   const lines = stripAnsi(input).replaceAll("\r\n", "\n").split("\n").map((line) => line.trimEnd());
   const splitRow = (line: string) => line.trim().slice(1, -1).split("|").map((cell) => cell.trim());
@@ -153,7 +168,138 @@ function stokerChildEnvironment(): NodeJS.ProcessEnv {
   return { ...environment, NO_COLOR: "1", LC_ALL: "C", LANG: "C" };
 }
 
+function githubChildEnvironment(): NodeJS.ProcessEnv {
+  const allowed = ["GH_CONFIG_DIR", "GH_ENTERPRISE_TOKEN", "GH_HOST", "GH_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_TOKEN", "HOME", "PATH", "XDG_CONFIG_HOME"];
+  const environment: NodeJS.ProcessEnv = {};
+  for (const name of allowed) if (process.env[name] !== undefined) environment[name] = process.env[name];
+  return { ...environment, GH_PROMPT_DISABLED: "1", NO_COLOR: "1", LC_ALL: "C", LANG: "C" };
+}
+
 interface ToolExecution { command: string; args: string[]; cwd?: string; env?: NodeJS.ProcessEnv }
+
+interface GitHubPrIdentity { owner: string; repository: string; number: number; url: string }
+
+const githubReviewThreadsQuery = "query($owner:String!,$repository:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$repository){pullRequest(number:$number){reviewThreads(first:100,after:$endCursor){nodes{id,isResolved,isOutdated,path,line,comments(first:100){nodes{author{login}body,url,createdAt}}}pageInfo{hasNextPage,endCursor}}}}}";
+const dependencyFilePattern = /(^|\/)(?:composer\.(?:json|lock)|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Gemfile(?:\.lock)?|requirements(?:[-_.][^/]*)?\.txt|pyproject\.toml|poetry\.lock|go\.(?:mod|sum)|Cargo\.(?:toml|lock)|pom\.xml|build\.gradle(?:\.kts)?|gradle\.lockfile)$/i;
+
+function compact(value: unknown, limit = 500): string {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+}
+
+function normalizeGitHubPrTarget(target: string): string {
+  const clean = target.trim();
+  const shorthand = /^([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)#([1-9][0-9]*)$/.exec(clean);
+  if (shorthand) return `https://github.com/${shorthand[1]}/${shorthand[2]}/pull/${shorthand[3]}`;
+  return clean.startsWith("#") ? clean.slice(1) : clean;
+}
+
+function githubPrIdentity(value: unknown): GitHubPrIdentity {
+  const view = value as { number?: unknown; url?: unknown };
+  const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/([1-9][0-9]*)$/.exec(String(view?.url ?? ""));
+  if (!match || Number(view?.number) !== Number(match[3])) throw new Error("GitHub returned an unexpected pull request identity.");
+  return { owner: match[1]!, repository: match[2]!, number: Number(match[3]), url: String(view.url) };
+}
+
+function parseJsonOutput(result: ToolFixtureResult, label: string): any {
+  if ((result.exitCode ?? 1) !== 0 && !result.stdout) throw new Error(`${label} failed with exit code ${result.exitCode ?? 1}. ${result.stderr ?? ""}`.trim());
+  try { return JSON.parse(result.stdout); } catch { throw new Error(`${label} returned malformed JSON.`); }
+}
+
+export function formatGitHubPrInspection(view: any): string {
+  const identity = githubPrIdentity(view);
+  const files = Array.isArray(view.files) ? view.files : [];
+  const commits = Array.isArray(view.commits) ? view.commits : [];
+  const reviews = Array.isArray(view.reviews) ? view.reviews : [];
+  const checks = Array.isArray(view.statusCheckRollup) ? view.statusCheckRollup : [];
+  const lines = [
+    `GitHub PR evidence`,
+    `${identity.owner}/${identity.repository}#${identity.number} — ${compact(view.title)}`,
+    `URL: ${identity.url}`,
+    `State: ${view.state ?? "unknown"}${view.isDraft ? " · draft" : ""}`,
+    `Head: ${view.headRefName ?? "unknown"} @ ${view.headRefOid ?? "unknown"}`,
+    `Base: ${view.baseRefName ?? "unknown"}`,
+    `Author: ${view.author?.login ?? "unknown"}`,
+    `Review decision: ${view.reviewDecision || "none"}`,
+    `Merge state: ${view.mergeStateStatus || "unknown"} · ${view.mergeable || "unknown"}`,
+    `Changed files: ${view.changedFiles ?? files.length} · +${view.additions ?? 0} -${view.deletions ?? 0}`,
+    `Updated: ${view.updatedAt ?? "unknown"}`,
+    "",
+    `Files (${files.length})`,
+    ...(files.slice(0, 100).map((file: any) => `- ${file.path} · +${file.additions ?? 0} -${file.deletions ?? 0}`)),
+    ...(files.length > 100 ? [`- … ${files.length - 100} additional files`] : []),
+    "",
+    `Commits (${commits.length})`,
+    ...commits.slice(0, 50).map((commit: any) => `- ${commit.oid ?? "unknown"} · ${compact(commit.messageHeadline ?? commit.messageBody)}`),
+    ...(commits.length > 50 ? [`- … ${commits.length - 50} additional commits`] : []),
+    "",
+    `Reviews (${reviews.length})`,
+    ...reviews.slice(0, 50).map((review: any) => `- ${review.author?.login ?? "unknown"} · ${review.state ?? "unknown"}${review.body ? ` · ${compact(review.body, 240)}` : ""}`),
+    "",
+    `Checks (${checks.length})`,
+    ...checks.slice(0, 100).map((check: any) => `- ${check.name ?? check.context ?? "unnamed"} · ${check.state ?? check.conclusion ?? "unknown"}`),
+  ];
+  return lines.join("\n").trim();
+}
+
+export function formatGitHubPrChecks(value: unknown): { text: string; records: Array<Record<string, string>> } {
+  const checks = Array.isArray(value) ? value : [];
+  const records = checks.map((check: any) => ({ name: String(check.name ?? "unnamed"), state: String(check.state ?? "unknown"), bucket: String(check.bucket ?? "unknown"), workflow: String(check.workflow ?? ""), link: String(check.link ?? ""), description: compact(check.description, 300) }));
+  return { text: [`PR checks (${records.length})`, ...records.map((check) => `- ${check.name} · ${check.state} · ${check.bucket}${check.workflow ? ` · ${check.workflow}` : ""}${check.link ? `\n  ${check.link}` : ""}`)].join("\n"), records };
+}
+
+export function formatGitHubReviewThreads(value: unknown): { text: string; records: Array<Record<string, string>> } {
+  const pages = Array.isArray(value) ? value : [value];
+  const threads = pages.flatMap((page: any) => page?.data?.repository?.pullRequest?.reviewThreads?.nodes ?? []);
+  const unresolved = threads.filter((thread: any) => thread?.isResolved !== true);
+  const records = unresolved.map((thread: any) => {
+    const comments = Array.isArray(thread?.comments?.nodes) ? thread.comments.nodes : [];
+    const latest = comments.at(-1) ?? {};
+    return { path: String(thread?.path ?? "unknown"), line: String(thread?.line ?? ""), author: String(latest?.author?.login ?? "unknown"), body: compact(latest?.body, 500), url: String(latest?.url ?? ""), outdated: String(Boolean(thread?.isOutdated)), comments: String(comments.length) };
+  });
+  return {
+    text: [`Review threads`, `Total: ${threads.length} · unresolved: ${unresolved.length} · resolved: ${threads.length - unresolved.length}`, ...records.map((thread) => `- ${thread.path}${thread.line ? `:${thread.line}` : ""} · ${thread.author} · ${thread.outdated === "true" ? "outdated" : "current"} · ${thread.comments} comment(s)\n  ${thread.body || "No comment body."}${thread.url ? `\n  ${thread.url}` : ""}`)].join("\n"),
+    records,
+  };
+}
+
+function dependencyDiffEvidence(diff: string, dependencyFiles: string[]): string[] {
+  const wanted = new Set(dependencyFiles);
+  return diff.split(/(?=^diff --git )/m).flatMap((section) => {
+    const match = /^diff --git a\/(.+?) b\/(.+)$/m.exec(section);
+    const path = match?.[2];
+    if (!path || !wanted.has(path)) return [];
+    const changes = section.split("\n").filter((line) => /^[+-]/.test(line) && !/^(?:---|\+\+\+)/.test(line)).slice(0, 40);
+    return [`${path}\n${changes.join("\n") || "No textual pin changes were returned."}`];
+  });
+}
+
+function githubPullRequestUrls(view: any, diff: string): string[] {
+  const identity = githubPrIdentity(view);
+  const ownUrl = identity.url.toLowerCase();
+  return [...new Set(`${JSON.stringify(view)}\n${diff}`.match(/https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/pull\/[1-9][0-9]*/g) ?? [])].filter((url) => url.toLowerCase() !== ownUrl);
+}
+
+export function formatGitHubPackageChain(view: any, diff: string, verifiedPullRequests?: string[]): { text: string; records: Array<Record<string, string>> } {
+  const identity = githubPrIdentity(view);
+  const files: string[] = (Array.isArray(view.files) ? view.files : []).map((file: any) => String(file.path ?? "")).filter(Boolean);
+  const dependencyFiles: string[] = files.filter((path) => dependencyFilePattern.test(path));
+  const linkedPullRequests = verifiedPullRequests ?? githubPullRequestUrls(view, diff);
+  const evidence = dependencyDiffEvidence(diff, dependencyFiles);
+  const records = dependencyFiles.map((path) => ({ type: "dependency_file", value: path })).concat(linkedPullRequests.map((url) => ({ type: "linked_pull_request", value: url })));
+  return {
+    text: [
+      `Package chain evidence for ${identity.owner}/${identity.repository}#${identity.number}`,
+      `Dependency files (${dependencyFiles.length})`,
+      ...(dependencyFiles.length ? dependencyFiles.map((path) => `- ${path}`) : ["- None detected"]),
+      "",
+      `Linked pull requests (${linkedPullRequests.length})`,
+      ...(linkedPullRequests.length ? linkedPullRequests.map((url) => `- ${url}`) : ["- None detected in PR metadata or diff"]),
+      ...(evidence.length ? ["", "Dependency change evidence", ...evidence] : []),
+    ].join("\n"),
+    records,
+  };
+}
 
 export class ToolRegistryService {
   readonly filename: string;
@@ -235,6 +381,18 @@ export class ToolRegistryService {
     if (tool.adapter === "webpage") return { action, target: text.match(/https?:\/\/[^\s]+/i)?.[0]?.replace(/[),.;]+$/, "") ?? "" };
     if (tool.adapter === "git") return { action, target: text.match(/(?:at|in)\s+["']?(\/[^"'\n]+)["']?/i)?.[1]?.trim() ?? process.cwd() };
     if (tool.adapter === "stoker") return this.resolveStokerRequest(text, fallbackTarget);
+    if (tool.adapter === "github_pr") {
+      const requestedAction = /package[\s_-]+chain/i.test(text) ? "package_chain"
+        : /\bthreads?\b/i.test(text) ? "threads"
+          : /\bchecks?|ci\b/i.test(text) ? "checks"
+            : /\bdiff\b/i.test(text) ? "diff"
+              : "inspect";
+      const target = text.match(/https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/pull\/[1-9][0-9]*/i)?.[0]
+        ?? text.match(/\b[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+#[1-9][0-9]*\b/)?.[0]
+        ?? /\b(?:pr|pull request)\s*#?([1-9][0-9]*)\b/i.exec(text)?.[1]
+        ?? "";
+      return { action: requestedAction, target };
+    }
     const afterAction = new RegExp(`\\b${action}\\b\\s+(?:the\\s+)?([a-zA-Z0-9._-]+)`, "i").exec(text)?.[1];
     return { action, target: afterAction?.replace(/[.,;:]+$/, "") ?? fallbackTarget };
   }
@@ -248,7 +406,8 @@ export class ToolRegistryService {
     if (!new RegExp(action.targetPattern).test(target)) throw new Error("Tool input failed validation.");
     if (action.mode !== "read" && !approved) throw new Error("Write and dangerous tool actions require explicit approval.");
     let result: ToolFixtureResult;
-    if (tool.adapter === "stoker" && this.mode === "fixture") { const delegated = await this.runner.run(tool.id, actionName, target); if (!delegated) throw new Error("The configured tool returned no result."); result = delegated; }
+    if (tool.adapter === "github_pr") result = await this.runGitHubPr(tool, actionName, target);
+    else if (tool.adapter === "stoker" && this.mode === "fixture") { const delegated = await this.runner.run(tool.id, actionName, target); if (!delegated) throw new Error("The configured tool returned no result."); result = delegated; }
     else if (tool.adapter === "webpage") result = await this.readWebpage(tool, actionName, target);
     else result = await this.runCli(tool, actionName, target);
     if (tool.adapter === "stoker" && this.mode === "live") result = this.normalizeStokerResult(result);
@@ -257,8 +416,8 @@ export class ToolRegistryService {
   }
 
   private isSupported(tool: ToolDefinition): boolean {
-    if (tool.adapter === "stoker") {
-      const canonical = builtInTools.find(({ id }) => id === "stoker")!;
+    if (tool.adapter === "stoker" || tool.adapter === "github_pr") {
+      const canonical = builtInTools.find(({ adapter }) => adapter === tool.adapter)!;
       return tool.type === "adapter" && JSON.stringify(tool.actions) === JSON.stringify(canonical.actions);
     }
     return tool.type === "cli" || tool.adapter === "git" || tool.adapter === "webpage";
@@ -272,7 +431,11 @@ export class ToolRegistryService {
 
   private async runCli(tool: ToolDefinition, actionName: string, target: string): Promise<ToolFixtureResult> {
     if (tool.adapter === "stoker" && (!existsSync(STOKER_VAGRANT_DIRECTORY) || !existsSync(resolve(STOKER_VAGRANT_DIRECTORY, "Vagrantfile")))) throw new Error(`The Stoker Vagrant environment was not found at ${STOKER_VAGRANT_DIRECTORY}.`);
-    const { command, args, cwd, env } = this.executionFor(tool, actionName, target);
+    return this.runExecution(tool, actionName, target, this.executionFor(tool, actionName, target));
+  }
+
+  private async runExecution(tool: ToolDefinition, actionName: string, target: string, execution: ToolExecution): Promise<ToolFixtureResult> {
+    const { command, args, cwd, env } = execution;
     const started = performance.now();
     return await new Promise((resolvePromise, reject) => {
       const child = spawn(command, args, { shell: false, cwd, env: env ?? { PATH: process.env.PATH ?? "/usr/bin:/bin" }, stdio: ["ignore", "pipe", "pipe"] });
@@ -288,14 +451,88 @@ export class ToolRegistryService {
   private executionFor(tool: ToolDefinition, actionName: string, target: string): ToolExecution {
     const action = tool.actions[actionName];
     if (!action) throw new Error("Tool action not found.");
-    const actionArgs = action.args.map((part) => part.replaceAll("{target}", target));
+    const executableTarget = tool.adapter === "github_pr" ? normalizeGitHubPrTarget(target) : target;
+    const actionArgs = action.args.map((part) => part.replaceAll("{target}", executableTarget));
     if (tool.adapter === "stoker") {
       const guest = [STOKER_EXECUTABLE, ...actionArgs].map(quoteGuestArgument).join(" ");
       return { command: "vagrant", args: ["ssh", STOKER_MACHINE, "--no-tty", "-c", `exec env HOME='/home/vagrant' ${guest}`], cwd: STOKER_VAGRANT_DIRECTORY, env: stokerChildEnvironment() };
     }
-    const command = tool.command ?? (tool.adapter === "git" ? "git" : undefined);
+    if (tool.adapter === "github_pr") return { command: "gh", args: actionArgs, env: githubChildEnvironment() };
+    const command = tool.command ?? (tool.adapter === "git" ? "git" : tool.adapter === "github_pr" ? "gh" : undefined);
     if (!command) throw new Error("No executable is configured.");
     return { command, args: actionArgs };
+  }
+
+  private async runGitHubPr(tool: ToolDefinition, actionName: string, target: string): Promise<ToolFixtureResult> {
+    if (this.mode === "fixture") return this.fixtureGitHubPr(tool, actionName, target);
+    const primary = await this.runExecution(tool, actionName, target, this.executionFor(tool, actionName, target));
+    if (actionName === "diff") {
+      this.requireGitHubSuccess(primary, "GitHub PR diff");
+      return primary;
+    }
+    if (actionName === "checks") {
+      const normalized = formatGitHubPrChecks(parseJsonOutput(primary, "GitHub PR checks"));
+      return { ...primary, stdout: normalized.text, rawStdout: primary.stdout, records: normalized.records };
+    }
+    const view = parseJsonOutput(primary, "GitHub PR lookup");
+    if (actionName === "inspect") return { ...primary, stdout: formatGitHubPrInspection(view), rawStdout: primary.stdout };
+    const identity = githubPrIdentity(view);
+    if (actionName === "threads") {
+      const execution: ToolExecution = {
+        command: "gh",
+        args: ["api", "graphql", "--paginate", "--slurp", "-f", `query=${githubReviewThreadsQuery}`, "-F", `owner=${identity.owner}`, "-F", `repository=${identity.repository}`, "-F", `number=${identity.number}`],
+        env: githubChildEnvironment(),
+      };
+      const result = await this.runExecution(tool, actionName, target, execution);
+      const normalized = formatGitHubReviewThreads(parseJsonOutput(result, "GitHub review threads"));
+      return { ...result, stdout: normalized.text, rawStdout: result.stdout, records: normalized.records, sourceUrl: identity.url };
+    }
+    if (actionName === "package_chain") {
+      const diffExecution: ToolExecution = { command: "gh", args: ["pr", "diff", normalizeGitHubPrTarget(target), "--patch"], env: githubChildEnvironment() };
+      const diffResult = await this.runExecution(tool, actionName, target, diffExecution);
+      this.requireGitHubSuccess(diffResult, "GitHub PR diff");
+      const verifiedPullRequests: string[] = [];
+      for (const url of githubPullRequestUrls(view, diffResult.stdout).slice(0, 20)) {
+        const linked = await this.runExecution(tool, actionName, target, { command: "gh", args: ["pr", "view", url, "--json", "number,url"], env: githubChildEnvironment() });
+        if ((linked.exitCode ?? 1) !== 0) continue;
+        try { verifiedPullRequests.push(githubPrIdentity(parseJsonOutput(linked, "Linked GitHub PR lookup")).url); } catch { /* PR-like text is not durable evidence unless GitHub resolves it. */ }
+      }
+      const normalized = formatGitHubPackageChain(view, diffResult.stdout, verifiedPullRequests);
+      return { ...primary, stdout: normalized.text, rawStdout: `${primary.stdout}\n${diffResult.stdout}`, records: normalized.records, sourceUrl: identity.url };
+    }
+    throw new Error("GitHub PR action is not implemented.");
+  }
+
+  private fixtureGitHubPr(tool: ToolDefinition, actionName: string, target: string): ToolFixtureResult {
+    const view = {
+      number: fixturePullRequest.number, title: fixturePullRequest.title, state: fixturePullRequest.state.toUpperCase(), url: `https://github.com/${fixturePullRequest.owner}/${fixturePullRequest.repository}/pull/${fixturePullRequest.number}`,
+      isDraft: false, author: { login: fixturePullRequest.author }, baseRefName: fixturePullRequest.base, headRefName: fixturePullRequest.head, headRefOid: "42abc000fixture", reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED", mergeable: "MERGEABLE",
+      changedFiles: fixturePullRequest.files.length, additions: 12, deletions: 3, files: fixturePullRequest.files.map(({ path }) => ({ path, additions: 12, deletions: 3 })), commits: [{ oid: "42abc000fixture", messageHeadline: fixturePullRequest.title }],
+      reviews: (fixturePullRequest.reviews ?? []).map((review) => ({ author: { login: review.author }, state: review.state, body: review.body })), comments: fixturePullRequest.issueComments ?? [], statusCheckRollup: [{ name: "fixture-tests", state: "SUCCESS" }], body: fixturePullRequest.body, updatedAt: fixturePullRequest.updatedAt,
+    };
+    const execution = this.executionFor(tool, actionName, target);
+    const base = { tool: tool.id, action: actionName, target, stderr: "", exitCode: 0, durationMs: 0, command: execution.command, args: execution.args, shell: false as const, sourceUrl: view.url };
+    if (actionName === "inspect") return { ...base, stdout: formatGitHubPrInspection(view), rawStdout: JSON.stringify(view) };
+    if (actionName === "diff") return { ...base, stdout: fixturePullRequest.files.map((file) => `diff --git a/${file.path} b/${file.path}\n--- a/${file.path}\n+++ b/${file.path}\n+${file.patch}`).join("\n") };
+    if (actionName === "checks") {
+      const normalized = formatGitHubPrChecks([{ name: "fixture-tests", state: "SUCCESS", bucket: "pass", workflow: "Fixture CI", link: `${view.url}/checks`, description: "Synthetic fixture check" }]);
+      return { ...base, stdout: normalized.text, rawStdout: JSON.stringify(normalized.records), records: normalized.records };
+    }
+    if (actionName === "threads") {
+      const payload = { data: { repository: { pullRequest: { reviewThreads: { nodes: fixturePullRequest.reviewComments.map((comment) => ({ isResolved: false, isOutdated: false, path: comment.path, line: comment.line, comments: { nodes: [{ author: { login: comment.author }, body: comment.body, url: `${view.url}#discussion_r_fixture`, createdAt: view.updatedAt }] } })) } } } } };
+      const normalized = formatGitHubReviewThreads(payload);
+      return { ...base, stdout: normalized.text, rawStdout: JSON.stringify(payload), records: normalized.records };
+    }
+    if (actionName === "package_chain") {
+      const diff = fixturePullRequest.files.map((file) => `diff --git a/${file.path} b/${file.path}\n+${file.patch}`).join("\n");
+      const normalized = formatGitHubPackageChain(view, diff);
+      return { ...base, stdout: normalized.text, rawStdout: `${JSON.stringify(view)}\n${diff}`, records: normalized.records };
+    }
+    throw new Error("GitHub PR action is not implemented.");
+  }
+
+  private requireGitHubSuccess(result: ToolFixtureResult, label: string): void {
+    if ((result.exitCode ?? 1) !== 0) throw new Error(`${label} failed with exit code ${result.exitCode ?? 1}. ${result.stderr || result.stdout}`.trim());
   }
 
   private resolveStokerRequest(text: string, fallbackTarget: string): { action: string; target: string } {
@@ -314,12 +551,17 @@ export class ToolRegistryService {
                           : "list";
     if (["sites", "domains", "servers", "users"].includes(action)) return { action, target: "all" };
     if (["commands", "version"].includes(action)) return { action, target: "installed" };
+    const explicitTarget = [
+      /\b(?:for|of|on|from)\s+([a-zA-Z0-9._-]+)(?=\s+(?:using|with|via)\s+stoker\b|[?.!,;:]|$)/i,
+      /\blist\s+([a-zA-Z0-9._-]+)\s+(?:staging|local)\s+(?:sites?|deployments?)\b/i,
+      /\b([a-zA-Z0-9._-]+)\s+(?:staging|local)\s+(?:sites?|deployments?)\b/i,
+    ].map((pattern) => pattern.exec(text)?.[1]?.replace(/[.,;:]+$/, "")).find(Boolean);
     const afterResource = action === "jobs" ? /\bjobs?\b(?:\s+(?:for|on|from))?\s+([a-zA-Z0-9._-]+)/i
       : action === "records" ? /\b(?:records?|domain)\b(?:\s+(?:for|on|from))?\s+([a-zA-Z0-9.-]+)/i
         : action === "associations" ? /\bassociations?\b(?:\s+(?:for|of|on))?\s+([a-zA-Z0-9._-]+)/i
           : action === "deployment_groups" ? /\bdeployment\s+groups?\b(?:\s+(?:for|of|on))?\s+([a-zA-Z0-9._-]+)/i
             : undefined;
-    const target = afterResource?.exec(text)?.[1]?.replace(/[.,;:]+$/, "") ?? fallbackTarget;
+    const target = explicitTarget ?? afterResource?.exec(text)?.[1]?.replace(/[.,;:]+$/, "") ?? fallbackTarget;
     return { action, target };
   }
 

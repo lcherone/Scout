@@ -1,7 +1,7 @@
 import type { GitHubClient, JiraClient } from "./integrations.js";
 import type { JiraIssue, PullRequestFixture, ToolFixtureResult } from "./fixtures.js";
 import { fixtureProject } from "./fixtures.js";
-import { MemoryStore, type KnowledgeHit, type MemoryEntity } from "./memory.js";
+import { MemoryStore, type InteractionHit, type KnowledgeHit, type MemoryEntity } from "./memory.js";
 import { planIntents } from "./planner.js";
 import { compileCombinedOutput } from "./prompts.js";
 import { extractSymbols, type WorkSymbol } from "./symbols.js";
@@ -35,6 +35,7 @@ export interface QueryResult {
   outputTitle: string;
   output: string;
   knowledge: KnowledgeHit[];
+  history: Array<InteractionHit & { url: string }>;
   rules: Array<Pick<RuleRecord, "id" | "name" | "priority" | "scope" | "body">>;
   trace: Array<{ label: string; value: string }>;
   memory: string;
@@ -60,6 +61,7 @@ export class QueryService {
     private readonly knowledgeService?: KnowledgeService,
     private readonly assistant?: ConfigurationAssistant,
     private readonly settings?: SettingsService,
+    private readonly baseUrl = "http://127.0.0.1:3721",
   ) {}
 
   async run(text: string, requestedSessionId?: string, parentInteractionId?: string): Promise<QueryResult> {
@@ -182,12 +184,21 @@ export class QueryService {
     }
 
     const touched = this.ingest(issue, pullRequests, toolResults);
-    const knowledgeHits = plan.operations.some(({ id }) => id === "knowledge_query")
-      ? this.memory.searchKnowledge(text)
+    const knowledgeQuery = plan.operations.some(({ id }) => id === "knowledge_query");
+    const exactKnowledgeHits = symbols
+      .filter((symbol): symbol is Extract<WorkSymbol, { type: "known_alias" }> => symbol.type === "known_alias")
+      .map(({ entityId }) => this.memory.knowledgeHit(entityId))
+      .filter((hit): hit is KnowledgeHit => Boolean(hit));
+    const knowledgeHits = knowledgeQuery
+      ? exactKnowledgeHits.length ? exactKnowledgeHits : this.memory.searchKnowledge(text)
       : [];
+    const matchedHistory = !knowledgeHits.length && (knowledgeQuery || plan.operations.some(({ id }) => id === "general_query"))
+      ? this.memory.searchInteractions(text)
+      : [];
+    const historyHits = matchedHistory.map((hit) => ({ ...hit, url: `${this.baseUrl}/history/${hit.sessionId}/${hit.id}` }));
     const knowledgeAnswer = knowledgeHits.length
       ? `Found ${knowledgeHits.length} local knowledge record${knowledgeHits.length === 1 ? "" : "s"}. Open a result to view its stored details.`
-      : plan.operations.some(({ id }) => id === "knowledge_query") ? "No matching local knowledge has been stored yet." : undefined;
+      : knowledgeQuery ? "No matching local knowledge has been stored yet." : undefined;
     const ruleContext = {
       intents: plan.operations.map(({ id }) => id),
       projects: [issue?.project.id, ...symbols.flatMap((symbol) => symbol.type === "known_alias" && symbol.kind === "project" ? [symbol.name] : [])].filter((value): value is string => Boolean(value)),
@@ -197,7 +208,10 @@ export class QueryService {
     };
     const matchedRules = this.ruleService?.match(ruleContext) ?? [];
     const compiled = compileCombinedOutput({ operations: plan.operations, issue, pullRequest: pullRequests[0], pullRequests, toolResult: toolResults[0], toolResults, knowledgeAnswer, request: text, intents: configuredIntents, rules: matchedRules, conversation: ancestors.map(({ question }) => question) });
-    if (plan.operations.length === 1 && plan.operations[0]?.id === "general_query" && this.assistant) {
+    if (historyHits.length) {
+      compiled.title = "Relevant history";
+      compiled.text = historyHits.map((hit) => `### ${hit.question}\n\n${hit.summary}\n\n[Open full history item](${hit.url})`).join("\n\n---\n\n");
+    } else if (plan.operations.length === 1 && plan.operations[0]?.id === "general_query" && this.assistant) {
       const answer = await this.assistant.answerGeneral(text);
       compiled.title = "Assistant response";
       compiled.text = answer.text;
@@ -260,6 +274,7 @@ export class QueryService {
         title: `${issue.key} — ${issue.summary}`,
         summary: `Jira ticket · ${issue.status}`,
       }] : [],
+      history: historyHits,
       rules: matchedRules.map(({ id, name, priority, scope, body }) => ({ id, name, priority, scope, body })),
       trace: [
         ...ancestors.map((interaction, index) => ({ label: `Ancestor ${index + 1}`, value: interaction.question })),
@@ -267,6 +282,7 @@ export class QueryService {
         ...plan.operations.map((operation) => ({ label: "Intent", value: `${operation.id} — ${operation.reason}` })),
         ...plan.requirements.map((requirement) => ({ label: "Requirement", value: requirement })),
         ...matchedRules.map((rule) => ({ label: "Rule", value: `${rule.priority} · ${rule.id}` })),
+        ...historyHits.map((hit) => ({ label: "History", value: `${hit.question} · ${hit.url}` })),
         ...(assistantProvider !== "none" ? [{ label: "Assistant", value: `${assistantProvider} · only unresolved/general content` }] : []),
       ],
       memory: `${countsBeforeInteraction.total} durable entities available; ${entities.length} resolved for this request. This interaction was stored in the current session.`,
@@ -395,7 +411,8 @@ export class QueryService {
 
     for (const toolResult of toolResults) {
       const snapshot = this.memory.storeSourceSnapshot("tool", toolResult.tool, `${toolResult.action}:${toolResult.target}`, toolResult);
-      const tool = this.memory.upsertEntity({ kind: "tool", canonicalKey: `tool:${toolResult.tool}`, name: toolResult.tool, title: "Stoker", data: { action: toolResult.action, target: toolResult.target, recordCount: toolResult.records?.length ?? 0 } });
+      const toolTitles: Record<string, string> = { stoker: "Stoker", git: "Git", webpage: "Webpage reader", github_pr: "GitHub PR Evidence" };
+      const tool = this.memory.upsertEntity({ kind: "tool", canonicalKey: `tool:${toolResult.tool}`, name: toolResult.tool, title: toolTitles[toolResult.tool] ?? toolResult.tool.replaceAll("_", " "), data: { action: toolResult.action, target: toolResult.target, recordCount: toolResult.records?.length ?? 0 } });
       this.memory.linkEntitySource(tool.id, snapshot);
       this.memory.attachAlias(tool.id, toolResult.tool);
       const matchedProject = this.projects?.resolveReference(toolResult.target);

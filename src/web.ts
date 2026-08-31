@@ -1,9 +1,12 @@
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import express, { type Express } from "express";
+import { marked } from "marked";
 import nunjucks from "nunjucks";
+import sanitizeHtml from "sanitize-html";
 import { z } from "zod";
 import type { ScoutServices } from "./app.js";
+import type { IntegrationStatus } from "./config.js";
 import { pickPromptSuggestions, promptSuggestions } from "./suggestions.js";
 import { builtInIntents, intentSchema, type IntentDefinition } from "./intents.js";
 import { ruleSchema, type RuleDefinition } from "./rules.js";
@@ -54,6 +57,76 @@ function servicesParseRule(markdown: string): unknown {
 function issueMessage(error: unknown): string {
   if (error instanceof z.ZodError) return error.issues.map((issue) => `${issue.path.join(".") || "configuration"}: ${issue.message}`).join(" ");
   return error instanceof Error ? error.message : "The configuration is invalid.";
+}
+
+export function renderMarkdown(value: unknown): string {
+  const rendered = marked.parse(String(value ?? ""), { async: false, gfm: true });
+  return sanitizeHtml(rendered, {
+    allowedTags: [...sanitizeHtml.defaults.allowedTags, "img", "input"],
+    allowedAttributes: {
+      a: ["href", "title", "target", "rel"],
+      img: ["src", "alt", "title", "width", "height"],
+      input: ["type", "checked", "disabled"],
+    },
+    allowedSchemes: ["http", "https", "mailto"],
+    allowedSchemesByTag: { img: ["http", "https"] },
+    transformTags: {
+      a: (_tagName, attributes) => ({ tagName: "a", attribs: { ...attributes, target: "_blank", rel: "noopener noreferrer" } }),
+      input: (_tagName, attributes) => ({ tagName: "input", attribs: { ...attributes, type: "checkbox", disabled: "" } }),
+    },
+  });
+}
+
+export function formatJiraDescription(value: unknown): string {
+  const source = String(value ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!source.includes("\n")) return source;
+  const lines = source.split("\n").map((line) => line.trim());
+  const output: string[] = [];
+  const fieldPattern = /^([^:]{2,90}):(?:\s*(.*))?$/;
+  const listLead = /\b(?:following|required|mandatory)\b.*\b(?:fields|items|checks)\b/i;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    if (!line) { output.push(""); continue; }
+    const field = fieldPattern.exec(line);
+    if (field) {
+      const label = field[1]!.trim();
+      const content = field[2]?.trim();
+      output.push(content ? `**${label}:** ${content}` : `### ${label}`, "");
+      continue;
+    }
+    if (listLead.test(line)) {
+      const items: string[] = [];
+      let cursor = index + 1;
+      while (cursor < lines.length) {
+        const candidate = lines[cursor]!;
+        if (!candidate || candidate.length > 60 || fieldPattern.test(candidate) || /^[a-z]/.test(candidate) || /[.!?]$/.test(candidate)) break;
+        items.push(candidate);
+        cursor += 1;
+      }
+      if (items.length >= 2) {
+        output.push(`${line.replace(/:$/, "")}:`, "", ...items.map((item) => `- ${item}`), "");
+        index = cursor - 1;
+        continue;
+      }
+    }
+    output.push(`${line}  `);
+  }
+  return output.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export function formatBritishDate(value: unknown): string {
+  const original = String(value ?? "");
+  const date = new Date(original);
+  if (!original || Number.isNaN(date.getTime())) return original;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Europe/London",
+  }).format(date);
 }
 
 function entityInputFromBody(body: Record<string, unknown>) {
@@ -114,34 +187,76 @@ async function integrationStatus(services: ScoutServices) {
   return { jira: jira.available, github: github.available, openai: services.config.integrations.openai, mcp: services.config.integrations.mcp };
 }
 
-function canonicalDetails(entity: { kind: string; data: unknown }): Array<{ label: string; value: string }> {
+export function createIntegrationStatusCache(services: ScoutServices, ttlMs = 60_000) {
+  let cached: IntegrationStatus = services.config.mode === "fixture"
+    ? { ...services.config.integrations, jira: true, github: true }
+    : { ...services.config.integrations };
+  let expiresAt = 0;
+  let inFlight: Promise<IntegrationStatus> | undefined;
+
+  const refresh = () => {
+    if (Date.now() < expiresAt) return Promise.resolve(cached);
+    if (inFlight) return inFlight;
+    inFlight = integrationStatus(services)
+      .then((status) => {
+        cached = status;
+        expiresAt = Date.now() + ttlMs;
+        return cached;
+      })
+      .catch(() => {
+        expiresAt = Date.now() + Math.min(ttlMs, 5_000);
+        return cached;
+      })
+      .finally(() => { inFlight = undefined; });
+    return inFlight;
+  };
+
+  return {
+    read() {
+      void refresh();
+      return cached;
+    },
+    refresh,
+  };
+}
+
+function canonicalDetails(entity: { kind: string; data: unknown }): Array<{ label: string; value: string; markdown: boolean }> {
   const data = entity.data && typeof entity.data === "object" ? entity.data as Record<string, any> : {};
   const values: Array<[string, unknown]> = entity.kind === "jira_ticket" ? [
-    ["Status", data.status], ["Issue type", data.issueType], ["Project", data.project?.name], ["Jira project", data.sourceProject?.name], ["Reporter", data.reporter], ["Assignee", data.assignee], ["Priority", data.priority], ["Comments", data.comments?.length], ["Linked pull requests", data.linkedPullRequests?.length], ["Description", data.description], ["Updated", data.updatedAt],
+    ["Status", data.status], ["Issue type", data.issueType], ["Project", data.project?.name], ["Jira project", data.sourceProject?.name], ["Reporter", data.reporter], ["Assignee", data.assignee], ["Priority", data.priority], ["Comments", data.comments?.length], ["Linked pull requests", data.linkedPullRequests?.length], ["Description", formatJiraDescription(data.description)], ["Updated", formatBritishDate(data.updatedAt)],
   ] : entity.kind === "github_pull_request" ? [
     ["State", data.state], ["Repository", `${data.owner ?? ""}/${data.repository ?? ""}`], ["Author", data.author], ["Branches", `${data.head ?? ""} → ${data.base ?? ""}`], ["Commits", data.commits?.length], ["Changed files", data.files?.length], ["Reviews", data.reviews?.length], ["Review comments", data.reviewComments?.length], ["Conversation comments", data.issueComments?.length], ["Updated", data.updatedAt],
   ] : entity.kind === "github_repository" ? [["Owner", data.owner], ["Repository", data.repository]]
     : entity.kind === "project" ? [["Project ID", data.id], ["Branch alias", data.branchAlias]]
       : entity.kind === "person" ? [["Source identity", data.provider]] : [];
   return values.filter((entry): entry is [string, string | number] => entry[1] !== undefined && entry[1] !== null && entry[1] !== "")
-    .map(([label, value]) => ({ label, value: String(value) }));
+    .map(([label, value]) => ({ label, value: String(value), markdown: entity.kind === "jira_ticket" && label === "Description" }));
 }
 
 export function createWebApp(services: ScoutServices): Express {
   const app = express();
+  const integrationStatuses = createIntegrationStatusCache(services);
 
-  nunjucks.configure(resolve(projectRoot, "src", "views"), {
+  const views = nunjucks.configure(resolve(projectRoot, "src", "views"), {
     autoescape: true,
     express: app,
     noCache: services.config.mode === "fixture",
   });
+  views.addFilter("markdown", (value: unknown) => new nunjucks.runtime.SafeString(renderMarkdown(value)));
+  views.addFilter("britishDate", formatBritishDate);
 
   app.disable("x-powered-by");
   app.use(express.urlencoded({ extended: false, limit: "32kb" }));
   app.use(express.json({ limit: "32kb" }));
   app.use("/assets", express.static(resolve(projectRoot, "assets"), { fallthrough: false }));
   app.use("/static", express.static(resolve(projectRoot, "src", "public"), { fallthrough: false }));
-  app.use((_request, response, next) => { response.locals.appSettings = services.settings.get(); next(); });
+  app.use((_request, response, next) => {
+    response.locals.appSettings = services.settings.get();
+    response.locals.integrations = integrationStatuses.read();
+    next();
+  });
+
+  app.get("/status/integrations", async (_request, response) => response.json(await integrationStatuses.refresh()));
 
   app.get("/health", (_request, response) => {
     response.json({ ok: true, mode: services.config.mode });
@@ -190,11 +305,10 @@ export function createWebApp(services: ScoutServices): Express {
     response.render("history-interaction.njk", { interaction, branch, result: interaction.result as Record<string, any>, planJson: JSON.stringify(interaction.plan, null, 2), contextJson: JSON.stringify(interaction.context, null, 2) });
   });
 
-  app.get("/settings", async (request, response) => {
+  app.get("/settings", (request, response) => {
     const data = services.memory.exportData();
     response.render("settings.njk", {
       settings: services.settings.get(),
-      integrations: await integrationStatus(services),
       assistant: services.assistant.provider,
       mode: services.config.mode,
       databasePath: services.config.paths.database,
@@ -226,10 +340,9 @@ export function createWebApp(services: ScoutServices): Express {
     response.download(filename, "scout-backup.sqlite");
   });
 
-  app.get("/", async (_request, response) => {
+  app.get("/", (_request, response) => {
     response.render("landing.njk", {
       mode: services.config.mode,
-      integrations: await integrationStatus(services),
       suggestions: pickPromptSuggestions(),
       suggestionCatalogJson: JSON.stringify(promptSuggestions).replace(/</g, "\\u003c"),
       counts: services.memory.counts(),
@@ -241,7 +354,6 @@ export function createWebApp(services: ScoutServices): Express {
     if (!parsed.success) {
       response.status(400).render("landing.njk", {
         mode: services.config.mode,
-        integrations: await integrationStatus(services),
         suggestions: pickPromptSuggestions(),
         suggestionCatalogJson: JSON.stringify(promptSuggestions).replace(/</g, "\\u003c"),
         counts: services.memory.counts(),
@@ -256,7 +368,6 @@ export function createWebApp(services: ScoutServices): Express {
     } catch (error) {
       response.status(422).render("landing.njk", {
         mode: services.config.mode,
-        integrations: await integrationStatus(services),
         suggestions: pickPromptSuggestions(),
         suggestionCatalogJson: JSON.stringify(promptSuggestions).replace(/</g, "\\u003c"),
         counts: services.memory.counts(),
@@ -267,11 +378,12 @@ export function createWebApp(services: ScoutServices): Express {
   });
 
   app.get("/knowledge", (request, response) => {
-    const query = typeof request.query.q === "string" ? request.query.q.trim() : "";
+    const query = typeof request.query.q === "string" ? request.query.q.trim().slice(0, 1_000) : "";
     const counts = services.memory.entityKindCounts();
+    const results = query ? services.memory.searchKnowledgeEntities(query, undefined, 50) : [];
     response.render("knowledge-home.njk", {
       query,
-      results: query ? services.memory.searchKnowledge(query, 20) : [],
+      results,
       collections: Object.entries(knowledgeCollections).map(([slug, collection]) => ({ ...collection, slug, count: counts[collection.kind] ?? 0 })),
       collectionByKind,
       assistant: services.assistant.provider,
@@ -419,7 +531,10 @@ export function createWebApp(services: ScoutServices): Express {
   app.get("/knowledge/:collection", (request, response, next) => {
     const collection = knowledgeCollections[request.params.collection as keyof typeof knowledgeCollections];
     if (!collection) { next(); return; }
-    response.render("knowledge-collection.njk", { collection: { ...collection, slug: request.params.collection }, entities: services.memory.listEntities(collection.kind) });
+    const query = typeof request.query.q === "string" ? request.query.q.trim().slice(0, 1_000) : "";
+    const allEntities = services.memory.listEntities(collection.kind);
+    const entities = query ? services.memory.searchKnowledgeEntities(query, collection.kind, 100) : allEntities;
+    response.render("knowledge-collection.njk", { collection: { ...collection, slug: request.params.collection }, entities, totalCount: allEntities.length, query });
   });
 
   app.get("/knowledge/:collection/:id", (request, response, next) => {
@@ -438,8 +553,9 @@ export function createWebApp(services: ScoutServices): Express {
     const via = viaId ? services.memory.getEntity(viaId) : undefined;
     const feedbackCategories = new Set(["jira_comment", "review", "review_comment", "issue_comment"]);
     const feedbackFacts = entity.facts.filter((fact) => feedbackCategories.has(fact.category));
-    const knowledgeFacts = entity.facts.filter((fact) => !feedbackCategories.has(fact.category));
-    response.render("knowledge-detail.njk", { entity, ...personIdentityView(services.memory, entity), details: canonicalDetails(entity), feedbackFacts, knowledgeFacts, collection: { ...collection, slug: request.params.collection }, via, viaCollection: via ? { slug: collectionByKind[via.kind], label: knowledgeCollections[collectionByKind[via.kind] as keyof typeof knowledgeCollections]?.label } : undefined, collectionByKind });
+    const knowledgeFacts = entity.facts.filter((fact) => !feedbackCategories.has(fact.category)).map((fact) => entity.kind === "jira_ticket" && fact.category === "description" ? { ...fact, text: formatJiraDescription(fact.text) } : fact);
+    const hasDescriptionFact = knowledgeFacts.some(({ category }) => category === "description");
+    response.render("knowledge-detail.njk", { entity, ...personIdentityView(services.memory, entity), details: canonicalDetails(entity), feedbackFacts, knowledgeFacts, hasDescriptionFact, collection: { ...collection, slug: request.params.collection }, via, viaCollection: via ? { slug: collectionByKind[via.kind], label: knowledgeCollections[collectionByKind[via.kind] as keyof typeof knowledgeCollections]?.label } : undefined, collectionByKind });
   });
 
   app.get("/knowledge/:collection/:id/edit", (request, response, next) => {

@@ -34,8 +34,9 @@ describe("fixture query pipeline", () => {
 
     const knowledge = await scout.query.run("What do we know about Atlas Demo Store?");
     expect(knowledge.plan.map(({ id }) => id)).toContain("knowledge_query");
-    expect(knowledge.output).toMatch(/^Local knowledge\nFound \d+ local knowledge records\. Open a result to view its stored details\.$/);
-    expect(knowledge.knowledge).toContainEqual(expect.objectContaining({ title: "Atlas Demo Store", kind: "project" }));
+    expect(knowledge.output).toBe("Local knowledge\nFound 1 local knowledge record. Open a result to view its stored details.");
+    expect(knowledge.knowledge).toEqual([expect.objectContaining({ title: "Atlas Demo Store", kind: "project" })]);
+    expect(knowledge.entities).toEqual([{ kind: "project", name: "Atlas Demo Store", detail: "project:atlas-demo" }]);
     expect(knowledge.output).not.toContain('"symbols"');
     scout.close();
     await rm(root, { recursive: true, force: true });
@@ -61,6 +62,19 @@ describe("fixture query pipeline", () => {
     expect(result.output).toContain("webpage result");
     expect(result.output).toContain("Fixture webpage content for https://example.com/docs");
     expect(result.sources).toContainEqual(expect.objectContaining({ provider: "Webpage reader", status: "fixture" }));
+    scout.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("routes the GitHub PR evidence adapter with an exact pull request target", async () => {
+    const root = await mkdtemp(join(tmpdir(), "scout-query-github-pr-tool-"));
+    const scout = createScout({ dataRoot: root, loadEnvFile: false });
+    const result = await scout.query.run("Use PR Evidence to inspect https://github.com/example-org/sample-storefront/pull/42");
+    expect(result.symbols).toContainEqual(expect.objectContaining({ type: "tool", key: "github_pr" }));
+    expect(result.plan.map(({ id }) => id)).toEqual(["tool_action"]);
+    expect(result.output).toContain("github_pr result");
+    expect(result.output).toContain("Head: DEMO-1042-atlas-cache-catalog-lookups @ 42abc000fixture");
+    expect(result.sources).toContainEqual(expect.objectContaining({ provider: "GitHub PR Evidence", status: "fixture" }));
+    expect(scout.memory.findEntityReference("tool:github_pr")).toMatchObject({ title: "GitHub PR Evidence" });
     scout.close(); await rm(root, { recursive: true, force: true });
   });
 
@@ -118,5 +132,38 @@ describe("fixture query pipeline", () => {
     expect(result.plan[1]?.reason).toContain("assistant classified unresolved fragment");
     expect(result.trace).toContainEqual(expect.objectContaining({ label: "Assistant", value: expect.stringContaining("only unresolved/general content") }));
     scout.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("answers knowledge-style questions from matching prompt and stored-result history before general AI", async () => {
+    const root = await mkdtemp(join(tmpdir(), "scout-query-history-"));
+    const scout = createScout({ dataRoot: root, loadEnvFile: false, env: {}, assistantProvider: new ClassifyingProvider() });
+    const sessionId = scout.memory.ensureSession(undefined, "Make Rules enable/disable look like Intents and remove the Usage date.");
+    const interactionId = scout.memory.recordInteraction({
+      sessionId,
+      question: "Make Rules enable/disable look like Intents and remove the Usage date.",
+      plan: [],
+      context: {},
+      result: { summary: "Refactored Rules and Intents to share the same accessible management switch. Added regression assertions for no Status/date plus green/red enabled/disabled toggling and restoration." },
+      providerUsed: "codex",
+    });
+
+    const byPrompt = await scout.query.run("what do you know about Make Rules enable/disable?");
+    expect(byPrompt.outputTitle).toBe("Relevant history");
+    expect(byPrompt.output).toContain("Refactored Rules and Intents");
+    expect(byPrompt.output).toContain(`[Open full history item](http://127.0.0.1:3721/history/${sessionId}/${interactionId})`);
+    expect(byPrompt.output).not.toBe("General fixture answer");
+    expect(byPrompt.history).toEqual([expect.objectContaining({ id: interactionId, sessionId, url: `http://127.0.0.1:3721/history/${sessionId}/${interactionId}` })]);
+    expect(byPrompt.trace).toContainEqual({ label: "History", value: expect.stringContaining(`http://127.0.0.1:3721/history/${sessionId}/${interactionId}`) });
+
+    const byResult = await scout.query.run("what do you know status/date plus green/red toggle");
+    expect(byResult.outputTitle).toBe("Relevant history");
+    expect(byResult.history[0]).toMatchObject({ id: interactionId, sessionId });
+    expect(byResult.output).toContain("green/red enabled/disabled toggling");
+
+    const unrelated = await scout.query.run("Explain dependency injection");
+    expect(unrelated.output).toBe("General fixture answer");
+    expect(unrelated.history).toEqual([]);
+    scout.close();
+    await rm(root, { recursive: true, force: true });
   });
 });

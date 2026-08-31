@@ -70,6 +70,7 @@
 - [x] safe CLI runner
 - [x] Stoker adapter
 - [x] Git adapter
+- [x] GitHub PR evidence adapter
 - [x] generic HTTP/webpage reader
 - [x] read/write/dangerous policy
 
