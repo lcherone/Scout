@@ -1,0 +1,22 @@
+{% extends "shell.njk" %}
+{% block title %}Knowledge — Scout{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="knowledge">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Scout</a><span>›</span><span aria-current="page">Knowledge</span></nav>
+  <header class="page-title"><h1>Knowledge</h1><p>Browse the durable work graph Scout has gathered from Jira, GitHub and local tools.</p></header>
+  <form class="knowledge-search" action="/knowledge" method="get"><label class="sr-only" for="knowledge-query">Search knowledge</label><input id="knowledge-query" name="q" value="{{ query }}" placeholder="Search projects, tickets, people, pull requests…"><button class="button button-primary" type="submit">Search</button></form>
+  {% if query %}<section class="knowledge-section"><header><h2>Results for “{{ query }}”</h2><span>{{ results | length }}</span></header>{% if results | length %}<ul class="knowledge-list knowledge-results">{% for item in results %}<li><a href="/knowledge/{{ collectionByKind[item.kind] }}/{{ item.id }}"><strong>{{ item.title }}</strong><span>{{ item.summary }}</span><i aria-hidden="true">→</i></a></li>{% endfor %}</ul>{% else %}<p class="empty-state">No local knowledge matched.</p>{% endif %}</section>{% endif %}
+  <section class="collection-grid" aria-label="Knowledge collections">{% for item in collections %}<a class="collection-card" href="/knowledge/{{ item.slug }}"><span>{{ item.label }}</span><strong>{{ item.count }}</strong><small>View collection →</small></a>{% endfor %}</section>
+  <section class="knowledge-triage panel">
+    <header class="panel-header"><h2>Knowledge review</h2><span class="tag">{{ assistant.id }}</span></header>
+    <div class="panel-body">
+      <p class="empty-state">Ask the optional assistant to identify evidence-backed duplicates, conflicts, normalization or useful durable facts. It receives identities and non-source facts only; every change remains pending until confirmed.</p>
+      <form class="triage-form" action="/knowledge/triage" method="post"><label class="sr-only" for="triage-request">Review request</label><textarea id="triage-request" name="request" placeholder="Review Knowledge for duplicate people and conflicting project repository facts." {{ 'disabled' if not assistant.available }}></textarea><button class="button button-primary" type="submit" {{ 'disabled' if not assistant.available }}>Propose changes</button></form>
+      {% if not assistant.available %}<p class="field-help">AI triage is unavailable. All manual Knowledge editing remains available.</p>{% endif %}
+      {% if triaged is defined %}<p class="notice notice-success">Created {{ triaged }} reviewed proposal{{ '' if triaged == '1' else 's' }}.</p>{% endif %}
+    </div>
+  </section>
+  {% if proposals | length %}<section class="panel proposal-queue"><header class="panel-header"><h2>Pending proposals</h2><span>{{ proposals | length }}</span></header><div class="panel-body">{% for proposal in proposals %}<article><div><strong>{{ proposal.summary }}</strong><span>{{ proposal.kind | replace('_', ' ') }} · {{ proposal.createdAt }}</span>{% if proposal.payload.evidence %}<ul>{% for evidence in proposal.payload.evidence %}<li>{{ evidence.label }} — {{ evidence.reference }}</li>{% endfor %}</ul>{% endif %}</div><div class="proposal-actions"><form action="/knowledge/proposals/{{ proposal.id }}/accept" method="post"><button class="button button-primary" type="submit">Confirm</button></form><form action="/knowledge/proposals/{{ proposal.id }}/reject" method="post"><button class="button" type="submit">Reject</button></form></div></article>{% endfor %}</div></section>{% endif %}
+  {% if changes | length %}<section class="panel audit-preview"><header class="panel-header"><h2>Recent Knowledge audit</h2><span>{{ changes | length }}</span></header><div class="panel-body">{% for change in changes %}<div><strong>{{ change.action }} {{ change.subjectType }}</strong><span>{{ change.actor }} · {{ change.createdAt }}</span></div>{% endfor %}</div></section>{% endif %}
+</main>
+{% endblock %}

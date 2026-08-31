@@ -1,0 +1,16 @@
+{% extends "shell.njk" %}
+{% block title %}Tools — Scout{% endblock %}
+{% block back %}<a class="back-link" href="/">← New prompt</a>{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="tools">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Scout</a><span>›</span><span>Tools</span></nav>
+  <div class="management-heading"><div class="page-title"><h1>Tools</h1><p>Registered capabilities run through validated adapters or executable-and-argument contracts. Shell command strings are never accepted.</p></div><a class="button button-primary" href="/tools/new">Add tool</a></div>
+  <section class="tool-grid" aria-label="Tools">
+    {% for tool in tools %}<article class="panel tool-card">
+      <header class="panel-header"><div><span class="tag {{ 'tag-success' if tool.enabled }}">{{ 'enabled' if tool.enabled else 'disabled' }}</span><span class="tag">{{ tool.type }}</span></div><span>{{ tool.usage.runCount }} runs</span></header>
+      <div class="panel-body"><h2><a href="/tools/{{ tool.id }}">{{ tool.name }}</a></h2><p>{{ tool.description }}</p><dl class="tool-meta"><div><dt>Actions</dt><dd>{{ tool.actions | length }}</dd></div><div><dt>Safety</dt><dd>{% for name, action in tool.actions %}{{ name }} · {{ action.mode }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div><div><dt>Contract</dt><dd>{% if tool.supported and tool.tested %}ready{% elif tool.supported %}test required{% else %}adapter required{% endif %}</dd></div><div><dt>Source</dt><dd>{{ tool.source }}{% if tool.overridden %} override{% endif %}</dd></div></dl></div>
+      <footer class="tool-card-actions"><a class="button" href="/tools/{{ tool.id }}">Edit</a><form action="/tools/{{ tool.id }}/toggle" method="post"><input type="hidden" name="enabled" value="{{ 'false' if tool.enabled else 'true' }}"><button class="button" type="submit" {{ 'disabled' if not tool.enabled and (not tool.supported or not tool.tested) }}>{{ 'Disable' if tool.enabled else 'Enable' }}</button></form></footer>
+    </article>{% else %}<article class="panel"><p class="empty-state">No tools registered.</p></article>{% endfor %}
+  </section>
+</main>
+{% endblock %}

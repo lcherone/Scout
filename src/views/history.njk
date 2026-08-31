@@ -1,0 +1,14 @@
+{% extends "shell.njk" %}
+{% block title %}History — Scout{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="history">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Scout</a><span>›</span><span aria-current="page">History</span></nav>
+  <header class="page-title"><h1>History</h1><p>Requests are grouped into sessions. Open one to inspect its branches without loading full source payloads into the list.</p></header>
+  <section class="panel history-list">
+    <header class="panel-header"><h2>Sessions</h2><span>{{ sessions | length }}</span></header>
+    {% if sessions | length %}
+      {% for session in sessions %}<a class="history-row" href="/history/{{ session.id }}"><div><strong>{{ session.rootQuestion or session.title }}</strong><span>{{ session.interactionCount }} request{{ '' if session.interactionCount == 1 else 's' }} · {{ session.updatedAt }}</span></div><i aria-hidden="true">→</i></a>{% endfor %}
+    {% else %}<p class="empty-state panel-empty">No requests have been recorded yet.</p>{% endif %}
+  </section>
+</main>
+{% endblock %}

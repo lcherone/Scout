@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createScout } from "../../src/app.js";
+import type { AssistantProvider, AssistantTask } from "../../src/assistant.js";
+
+class ClassifyingProvider implements AssistantProvider {
+  readonly id = "fixture" as const;
+  readonly available = true;
+  readonly capabilities = { currentInformation: false, external: false } as const;
+  async complete(kind: AssistantTask): Promise<string> {
+    if (kind === "classification") return JSON.stringify({ intentIds: ["release_check"], rationale: "The unresolved fragment asks for release preparation." });
+    if (kind === "general") return "General fixture answer";
+    throw new Error(`Unexpected task ${kind}`);
+  }
+}
+
+describe("fixture query pipeline", () => {
+  it("resolves the canonical multi-intent request and persists reusable knowledge", async () => {
+    const root = await mkdtemp(join(tmpdir(), "scout-query-"));
+    const scout = createScout({ dataRoot: root, loadEnvFile: false });
+    const text = "Before I start DEMO-1042, show me the ticket details, create a branch name and use stoker to list atlas-demo.";
+    const first = await scout.query.run(text);
+    expect(first.plan.map(({ id }) => id)).toEqual(["ticket_details", "start_ticket", "branch_name", "tool_action"]);
+    expect(first.output).toContain("DEMO-1042-atlas-cache-catalog-lookups");
+    expect(first.output).toContain("atlas-demo-staging-2");
+    expect(first.memoryAvailable).toBe(7);
+    expect(first.memoryResolved).toBe(7);
+    expect(first.memoryUpdates).toBe(7);
+    const entityCount = scout.memory.counts().total;
+    await scout.query.run(text, first.sessionId);
+    expect(scout.memory.counts().total).toBe(entityCount);
+
+    const knowledge = await scout.query.run("What do we know about Atlas Demo Store?");
+    expect(knowledge.plan.map(({ id }) => id)).toContain("knowledge_query");
+    expect(knowledge.output).toMatch(/^Local knowledge\nFound \d+ local knowledge records\. Open a result to view its stored details\.$/);
+    expect(knowledge.knowledge).toContainEqual(expect.objectContaining({ title: "Atlas Demo Store", kind: "project" }));
+    expect(knowledge.output).not.toContain('"symbols"');
+    scout.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("enriches a code review with linked ticket and people", async () => {
+    const root = await mkdtemp(join(tmpdir(), "scout-query-"));
+    const scout = createScout({ dataRoot: root, loadEnvFile: false });
+    const result = await scout.query.run("Do a full code review of https://github.com/example-org/sample-storefront/pull/42");
+    expect(result.plan.map(({ id }) => id)).toEqual(["code_review"]);
+    expect(result.output).toContain("Linked ticket\nDEMO-1042 — Cache catalog lookups");
+    expect(result.output).toContain("Reviewer One");
+    scout.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("routes an enabled registered webpage tool without making a fixture network request", async () => {
+    const root = await mkdtemp(join(tmpdir(), "scout-query-tool-"));
+    const scout = createScout({ dataRoot: root, loadEnvFile: false });
+    const result = await scout.query.run("Read webpage https://example.com/docs");
+    expect(result.symbols).toContainEqual(expect.objectContaining({ type: "tool", key: "webpage" }));
+    expect(result.plan.map(({ id }) => id)).toEqual(["tool_action"]);
+    expect(result.output).toContain("webpage result");
+    expect(result.output).toContain("Fixture webpage content for https://example.com/docs");
+    expect(result.sources).toContainEqual(expect.objectContaining({ provider: "Webpage reader", status: "fixture" }));
+    scout.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("reuses fresh local ticket evidence for a details-only request", async () => {
+    const root = await mkdtemp(join(tmpdir(), "scout-query-freshness-"));
+    const scout = createScout({ dataRoot: root, loadEnvFile: false, env: {} });
+    await scout.query.run("Show details about DEMO-1042");
+    const repeated = await scout.query.run("Show details about DEMO-1042");
+    expect(repeated.sources).toContainEqual(expect.objectContaining({ provider: "Jira", status: "cached", message: expect.stringContaining("freshness window") }));
+    scout.settings.save({ ...scout.settings.get(), jiraFreshnessMinutes: 0 });
+    const forced = await scout.query.run("Show details about DEMO-1042");
+    expect(forced.sources).toContainEqual(expect.objectContaining({ provider: "Jira", status: "fixture" }));
+    scout.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("uses the project named in a Stoker request instead of the first configured project", async () => {
+    const root = await mkdtemp(join(tmpdir(), "scout-query-stoker-project-"));
+    const scout = createScout({ dataRoot: root, loadEnvFile: false });
+    scout.projects.save({ id: "example-project-beta", name: "Example Project Beta", aliases: ["example-project-beta"], jiraProjects: ["BETA"], githubRepositories: ["example-org/example-project-beta"], branchAlias: "beta" });
+    expect(scout.projects.resolveText("Use stoker to list example-project-beta staging deployments")?.id).toBe("example-project-beta");
+    expect(scout.toolRegistry.resolveRequest("stoker", "Use stoker to list example-project-beta staging deployments", scout.projects.resolveText("Use stoker to list example-project-beta staging deployments")!.id)).toEqual({ action: "list", target: "example-project-beta" });
+    scout.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("reconstructs the complete ancestor branch and keeps sibling follow-ups isolated", async () => {
+    const root = await mkdtemp(join(tmpdir(), "scout-query-tree-"));
+    const scout = createScout({ dataRoot: root, loadEnvFile: false, env: {} });
+    const original = await scout.query.run("Show details about DEMO-1042");
+    const branchName = await scout.query.run("Create a branch name", original.sessionId, original.interactionId);
+    expect(branchName.plan.map(({ id }) => id)).toEqual(["branch_name"]);
+    expect(branchName.output).toContain("Conversation branch\n1. Show details about DEMO-1042\n2. Create a branch name (current)");
+    expect(branchName.output).toContain("DEMO-1042-atlas-cache-catalog-lookups");
+    expect(branchName.conversation.map(({ question }) => question)).toEqual(["Show details about DEMO-1042", "Create a branch name"]);
+
+    const grandchild = await scout.query.run("Suggest the branch name again", branchName.sessionId, branchName.interactionId);
+    expect(grandchild.conversation.map(({ question }) => question)).toEqual(["Show details about DEMO-1042", "Create a branch name", "Suggest the branch name again"]);
+
+    const sibling = await scout.query.run("Use stoker to list the project", original.sessionId, original.interactionId);
+    expect(sibling.plan.map(({ id }) => id)).toEqual(["tool_action"]);
+    expect(sibling.conversation.map(({ question }) => question)).toEqual(["Show details about DEMO-1042", "Use stoker to list the project"]);
+    expect(sibling.conversation.map(({ question }) => question)).not.toContain("Create a branch name");
+
+    const other = await scout.query.run("What do we know about Atlas Demo Store?");
+    await expect(scout.query.run("Continue", other.sessionId, original.interactionId)).rejects.toThrow("does not belong");
+    scout.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("preserves deterministic operations and classifies only an unresolved mixed fragment", async () => {
+    const root = await mkdtemp(join(tmpdir(), "scout-query-ai-mixed-"));
+    const scout = createScout({ dataRoot: root, loadEnvFile: false, env: {}, assistantProvider: new ClassifyingProvider() });
+    scout.intents.save({ id: "release_check", name: "Release check", description: "Prepare a release readiness checklist.", enabled: true, matcher: { phrases: ["release readiness ceremony"], symbols: [] }, requirements: ["project"], output: { type: "template", template: "Release check\n{{request}}" }, examples: ["Run the release readiness ceremony"] });
+    const result = await scout.query.run("Show details about DEMO-1042, and please prepare it carefully for release");
+    expect(result.plan.map(({ id }) => id)).toEqual(["ticket_details", "release_check"]);
+    expect(result.plan[1]?.reason).toContain("assistant classified unresolved fragment");
+    expect(result.trace).toContainEqual(expect.objectContaining({ label: "Assistant", value: expect.stringContaining("only unresolved/general content") }));
+    scout.close(); await rm(root, { recursive: true, force: true });
+  });
+});

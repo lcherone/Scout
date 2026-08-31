@@ -1,0 +1,33 @@
+# Scout handoff manifest
+
+- `.env.example` — 395 bytes — `b507ba3a963178bc`
+- `ARCHITECTURE.md` — 57,382 bytes — `2f42d16e596e3537`
+- `CODEX_MASTER_PROMPT.md` — 39,089 bytes — `e44ebd77e81a0a3b`
+- `GITHUB_README_TEMPLATE.md` — 942 bytes — `cfa8fe2d13a07fa9`
+- `IMPLEMENTATION_CHECKLIST.md` — 2,276 bytes — `405e628462d928f2`
+- `README.md` — 2,542 bytes — `c9e4b4e1346aa735`
+- `assets/apple-touch-icon.png` — 25,535 bytes — `832b8280f3ae5880`
+- `assets/favicon-128.png` — 14,863 bytes — `dd0c60a70d8c9182`
+- `assets/favicon-16.png` — 684 bytes — `eb1ae95615ebc562`
+- `assets/favicon-256.png` — 44,447 bytes — `6263279f77b2b780`
+- `assets/favicon-32.png` — 1,741 bytes — `ca488bbaaefc3044`
+- `assets/favicon-48.png` — 3,165 bytes — `5f63f1c1e760ce6b`
+- `assets/favicon-512.png` — 135,473 bytes — `e91ddc236fe66e36`
+- `assets/favicon-64.png` — 4,988 bytes — `beb7ef814f0a02ad`
+- `assets/favicon.ico` — 70,026 bytes — `470af0791c84ade4`
+- `assets/scout-icon.png` — 607,362 bytes — `275c6b112843372c`
+- `assets/scout-logo.png` — 496,842 bytes — `91c801230ebca0ff`
+- `assets/scout-readme-banner.png` — 1,280,564 bytes — `dfca2d77f9a0504e`
+- `codex/01_FOUNDATION_UI_AND_TEST_HARNESS.md` — 3,476 bytes — `624a49712758dae0`
+- `codex/02_ROUTER_MEMORY_AND_CORE_INTENTS.md` — 3,450 bytes — `05492ae532713f32`
+- `codex/03_JIRA_GITHUB_AND_KNOWLEDGE_UI.md` — 3,049 bytes — `01c14f48c76547fa`
+- `codex/04_INTENTS_RULES_AND_CONFIG_ASSISTANT.md` — 3,012 bytes — `582a97a253419afa`
+- `codex/05_LOCAL_TOOLS.md` — 3,054 bytes — `b7bace1dbf3b2ab4`
+- `codex/06_MCP_AND_CODEX_WRITEBACK.md` — 2,715 bytes — `b28a2c9076f3bd2a`
+- `codex/07_OPTIONAL_AI_AND_FINAL_POLISH.md` — 2,278 bytes — `044c80e80139fedd`
+- `codex/08_FINAL_ACCEPTANCE_AUDIT.md` — 2,348 bytes — `c18c20950230cb01`
+- `codex/README.md` — 669 bytes — `b96315d44ed073c0`
+- `demo/index.html` — 62,087 bytes — `3dfb8eb2815789bb`
+- `docs/BRANDING.md` — 2,854 bytes — `8750808e15522155`
+- `docs/DEVELOPMENT.md` — 1,820 bytes — `814903d271b57f69`
+- `docs/MCP.md` — 1,722 bytes — `a31d8a463c20bfd1`

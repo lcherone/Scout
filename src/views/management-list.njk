@@ -1,0 +1,39 @@
+{% extends "shell.njk" %}
+{% block title %}{{ title }} — Scout{% endblock %}
+{% block back %}<a class="back-link" href="/">← New prompt</a>{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="{{ kind }}s">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Scout</a><span>›</span><span>{{ title }}</span></nav>
+  <div class="management-heading">
+    <div class="page-title"><h1>{{ title }}</h1><p>{{ description }}</p></div>
+    <a class="button button-primary" href="/{{ kind }}s/new">Add {{ kind }}</a>
+  </div>
+  <section class="panel management-table management-table-{{ kind }}" aria-label="{{ title }}">
+    {% if kind == 'intent' %}
+    <header class="management-row management-table-head"><span>Name</span><span>Matcher</span><span>Usage</span><span aria-hidden="true"></span></header>
+    {% else %}
+    <header class="management-row management-table-head"><span>Name</span><span>Scope / matcher</span><span>Usage</span><span>Status</span><span></span></header>
+    {% endif %}
+    {% for record in records %}
+      <article class="management-row">
+        <div><a href="/{{ kind }}s/{{ record.id }}"><strong>{{ record.name }}</strong></a><small>{{ record.id }}{% if record.source %} · {{ record.source }}{% if record.overridden %} override{% endif %}{% endif %}</small></div>
+        <span>{% if kind == 'intent' %}{{ record.matcher.phrases | length }} phrases · {{ record.matcher.symbols | length }} symbols{% else %}{{ record.scope }}{% if record.targets | length %} · {{ record.targets | join(', ') }}{% endif %} · priority {{ record.priority }}{% endif %}</span>
+        <span class="management-usage">{{ record.usage.runCount }}{% if kind != 'intent' and record.usage.lastUsedAt %}<small>{{ record.usage.lastUsedAt }}</small>{% endif %}</span>
+        {% if kind == 'intent' %}
+        <form class="intent-toggle-form" action="/intents/{{ record.id }}/toggle" method="post">
+          <label class="intent-switch" title="{{ 'Disable' if record.enabled else 'Enable' }} {{ record.name }}">
+            <input type="checkbox" name="enabled" value="true" aria-label="{{ record.name }} enabled" data-auto-submit {{ 'checked' if record.enabled }}>
+            <span class="intent-switch-track" aria-hidden="true"></span>
+          </label>
+        </form>
+        {% else %}
+        <span class="tag {{ 'tag-success' if record.enabled else '' }}">{{ 'enabled' if record.enabled else 'disabled' }}</span>
+        <form action="/{{ kind }}s/{{ record.id }}/toggle" method="post"><input type="hidden" name="enabled" value="{{ 'false' if record.enabled else 'true' }}"><button class="button" type="submit">{{ 'Disable' if record.enabled else 'Enable' }}</button></form>
+        {% endif %}
+      </article>
+    {% else %}
+      <p class="empty-state">No {{ kind }} configurations have been saved.</p>
+    {% endfor %}
+  </section>
+</main>
+{% endblock %}

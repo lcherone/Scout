@@ -1,0 +1,151 @@
+import type { JiraIssue, PullRequestFixture, ToolFixtureResult } from "./fixtures.js";
+import type { PlannedIntent } from "./planner.js";
+import type { IntentDefinition } from "./intents.js";
+import type { RuleRecord } from "./rules.js";
+
+const branchStopWords = new Set([
+  "a", "about", "after", "all", "also", "am", "an", "and", "are", "as", "at", "be", "been", "before", "being", "but", "by", "can", "could", "did", "do", "does", "doing", "for", "from", "had", "has", "have", "having", "how", "i", "if", "in", "into", "is", "it", "its", "just", "more", "most", "no", "nor", "not", "of", "on", "once", "only", "or", "other", "our", "out", "over", "should", "so", "some", "such", "than", "that", "the", "their", "then", "there", "these", "they", "this", "those", "through", "to", "too", "under", "up", "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "will", "with", "would", "you", "your",
+]);
+
+export function branchNameFor(issue: JiraIssue): string {
+  const projectWords = new Set(`${issue.project.name} ${issue.project.branchAlias}`
+    .toLowerCase()
+    .match(/[a-z0-9]+/g) ?? []);
+  const projectAliasWords = issue.project.branchAlias.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const ticketKey = issue.key.toLowerCase();
+  const compactTicketKey = ticketKey.replace(/[^a-z0-9]/g, "");
+  const summaryWords = (issue.summary.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+    .filter((word, index, allWords) => {
+      const isTicketKey = word === ticketKey || word === compactTicketKey || `${word}-${allWords[index + 1] ?? ""}` === ticketKey;
+      const isTicketKeySuffix = index > 0 && `${allWords[index - 1]}-${word}` === ticketKey;
+      return !isTicketKey && !isTicketKeySuffix && !projectWords.has(word) && !branchStopWords.has(word);
+    })
+    .slice(0, Math.max(0, 5 - projectAliasWords.length));
+  const suffix = [...projectAliasWords, ...summaryWords].slice(0, 5);
+  return `${issue.key}-${suffix.join("-") || "work"}`;
+}
+
+function clipped(value: string, limit = 1_200): string {
+  const normalized = value.trim() || "No content provided.";
+  return normalized.length > limit ? `${normalized.slice(0, limit)}…` : normalized;
+}
+
+function jiraEvidence(issue: JiraIssue): string {
+  const shown = issue.comments.slice(0, 25);
+  const comments = shown.map((comment) =>
+    `- ${comment.author}${comment.createdAt ? ` · ${comment.createdAt}` : ""}\n  ${clipped(comment.body, 800).replaceAll("\n", "\n  ")}`,
+  );
+  if (issue.comments.length > shown.length) comments.push(`- … ${issue.comments.length - shown.length} additional Jira comments retained in Knowledge.`);
+  return `Jira discussion (${issue.comments.length})\n${comments.join("\n") || "No Jira comments were returned."}`;
+}
+
+function pullRequestEvidence(pullRequests: PullRequestFixture[]): string {
+  if (!pullRequests.length) return "Linked pull requests (0)\nNo linked pull requests were returned by Jira.";
+  return `Linked pull requests (${pullRequests.length})\n${pullRequests.map((pullRequest) => {
+    const reference = `${pullRequest.owner}/${pullRequest.repository}#${pullRequest.number}`;
+    const allReviews = pullRequest.reviews ?? [];
+    const reviews = allReviews.slice(0, 25).map((review) =>
+      `  - ${review.author} · ${review.state}${review.submittedAt ? ` · ${review.submittedAt}` : ""}: ${clipped(review.body, 600)}`,
+    );
+    if (allReviews.length > reviews.length) reviews.push(`  - … ${allReviews.length - reviews.length} additional reviews retained in Knowledge.`);
+    const inlineComments = pullRequest.reviewComments.slice(0, 25).map((comment) =>
+      `  - ${comment.author} · ${comment.path}:${comment.line}: ${clipped(comment.body, 600)}`,
+    );
+    if (pullRequest.reviewComments.length > inlineComments.length) inlineComments.push(`  - … ${pullRequest.reviewComments.length - inlineComments.length} additional inline comments retained in Knowledge.`);
+    const allConversation = pullRequest.issueComments ?? [];
+    const conversation = allConversation.slice(0, 25).map((comment) =>
+      `  - ${comment.author}${comment.createdAt ? ` · ${comment.createdAt}` : ""}: ${clipped(comment.body, 600)}`,
+    );
+    if (allConversation.length > conversation.length) conversation.push(`  - … ${allConversation.length - conversation.length} additional conversation comments retained in Knowledge.`);
+    const allCommits = pullRequest.commits ?? [];
+    const commits = allCommits.slice(0, 50).map((commit) => `  - ${commit.sha.slice(0, 12)} · ${commit.author}: ${clipped(commit.message, 300)}`);
+    if (allCommits.length > commits.length) commits.push(`  - … ${allCommits.length - commits.length} additional commits retained in Knowledge.`);
+    const files = pullRequest.files.slice(0, 50).map((file) => `  - ${file.path} (${file.status})`);
+    if (pullRequest.files.length > files.length) files.push(`  - … ${pullRequest.files.length - files.length} additional changed files retained in Knowledge.`);
+    return [
+      `${reference} — ${pullRequest.title}`,
+      `State: ${pullRequest.state} · ${pullRequest.head} → ${pullRequest.base} · Author: ${pullRequest.author}`,
+      `Description\n${clipped(pullRequest.body)}`,
+      `Reviews (${allReviews.length})\n${reviews.join("\n") || "  None returned."}`,
+      `Inline review comments (${pullRequest.reviewComments.length})\n${inlineComments.join("\n") || "  None returned."}`,
+      `PR conversation (${allConversation.length})\n${conversation.join("\n") || "  None returned."}`,
+      `Commits (${allCommits.length})\n${commits.join("\n") || "  None returned."}`,
+      `Changed files (${pullRequest.files.length})\n${files.join("\n") || "  None returned."}`,
+    ].join("\n");
+  }).join("\n\n")}`;
+}
+
+export function compileCodeReviewPrompt(pullRequest: PullRequestFixture, issue?: JiraIssue): string {
+  const ticketSection = issue
+    ? `\nLinked ticket\n${issue.key} — ${issue.summary}\n${issue.description}\n\n${jiraEvidence(issue)}\n`
+    : "";
+  const selectedFiles = pullRequest.files.slice(0, 25);
+  const files = [
+    ...selectedFiles.map((file) => `- ${file.path} (${file.status}): ${file.patch.slice(0, 800)}${file.patch.length > 800 ? "…" : ""}`),
+    ...(pullRequest.files.length > selectedFiles.length ? [`- … ${pullRequest.files.length - selectedFiles.length} additional changed files retained in source memory.`] : []),
+  ].join("\n");
+  const reviews = (pullRequest.reviews ?? []).map((review) => `- ${review.author} · ${review.state}: ${clipped(review.body, 700)}`);
+  const inlineComments = pullRequest.reviewComments.map((comment) => `- ${comment.author}, ${comment.path}:${comment.line}: ${clipped(comment.body, 700)}`);
+  const conversation = (pullRequest.issueComments ?? []).map((comment) => `- ${comment.author}: ${clipped(comment.body, 700)}`);
+
+  return `Task\nPerform a full code review of ${pullRequest.owner}/${pullRequest.repository}#${pullRequest.number}: ${pullRequest.title}.\n\nPull request\nState: ${pullRequest.state}\nBranches: ${pullRequest.head} → ${pullRequest.base}\nAuthor: ${pullRequest.author}\nReviewers: ${pullRequest.reviewers.join(", ") || "None returned"}\nDescription: ${clipped(pullRequest.body)}\n${ticketSection}\nChanged files\n${files}\n\nSubmitted reviews\n${reviews.join("\n") || "No submitted reviews were returned."}\n\nInline review comments\n${inlineComments.join("\n") || "No inline review comments were returned."}\n\nPR conversation\n${conversation.join("\n") || "No PR conversation comments were returned."}\n\nExpected output\nReview for correctness, regressions, edge cases and requirement alignment. Order findings by severity and include file/line references. Do not change code unless explicitly asked.`;
+}
+
+export function compileStartTicketPrompt(issue: JiraIssue, pullRequests: PullRequestFixture[] = []): string {
+  return `Task\nPrepare implementation work for ${issue.key} — ${issue.summary}.\n\nFresh source context\nStatus: ${issue.status}\nType: ${issue.issueType}\nProject: ${issue.project.name}\nDescription: ${issue.description}\n\n${jiraEvidence(issue)}\n\n${pullRequestEvidence(pullRequests)}\n\nSuggested branch\n${branchNameFor(issue)}\n\nExpected output\nReturn a concise implementation plan, likely affected areas, risks and unclear requirements. Account for the linked implementation and all recorded feedback. Keep the change focused and preserve existing behaviour.`;
+}
+
+export function compileCombinedOutput(input: {
+  operations: PlannedIntent[];
+  issue?: JiraIssue;
+  pullRequest?: PullRequestFixture;
+  pullRequests?: PullRequestFixture[];
+  toolResult?: ToolFixtureResult;
+  toolResults?: ToolFixtureResult[];
+  knowledgeAnswer?: string;
+  request: string;
+  intents?: IntentDefinition[];
+  rules?: RuleRecord[];
+  conversation?: string[];
+}): { title: string; text: string } {
+  const outputs: string[] = [];
+
+  if (input.operations.some(({ id }) => id === "code_review") && input.pullRequest) {
+    outputs.push(compileCodeReviewPrompt(input.pullRequest, input.issue));
+  }
+  if (input.operations.some(({ id }) => id === "start_ticket") && input.issue) {
+    outputs.push(compileStartTicketPrompt(input.issue, input.pullRequests));
+  }
+  if (input.operations.some(({ id }) => id === "ticket_details") && input.issue) {
+    outputs.push(`Ticket details\n${input.issue.key} — ${input.issue.summary}\nStatus: ${input.issue.status}\nType: ${input.issue.issueType}\nProject: ${input.issue.project.name}\nReporter: ${input.issue.reporter}\nAssignee: ${input.issue.assignee}\nUpdated: ${input.issue.updatedAt}\n\nDescription\n${input.issue.description}\n\n${jiraEvidence(input.issue)}\n\n${pullRequestEvidence(input.pullRequests ?? [])}`);
+  }
+  if (input.operations.some(({ id }) => id === "branch_name") && input.issue) {
+    outputs.push(`Branch suggestion\n${branchNameFor(input.issue)}`);
+  }
+  if (input.operations.some(({ id }) => id === "tool_action")) {
+    for (const result of input.toolResults ?? (input.toolResult ? [input.toolResult] : [])) {
+      outputs.push(`${result.tool} result\nAction: ${result.action}\nTarget: ${result.target}${result.exitCode !== undefined ? `\nExit code: ${result.exitCode}` : ""}${result.durationMs !== undefined ? `\nDuration: ${result.durationMs}ms` : ""}\n${result.stdout || result.stderr || "No output returned."}`);
+    }
+  }
+  if (input.knowledgeAnswer) outputs.push(`Local knowledge\n${input.knowledgeAnswer}`);
+  if (input.operations.some(({ id }) => id === "general_query") && !outputs.length) {
+    outputs.push("No registered work intent matched. Configure a current-information assistant provider in a later phase to handle this request.");
+  }
+  const builtIns = new Set(["code_review", "start_ticket", "ticket_details", "branch_name", "knowledge_update", "knowledge_query", "general_query", "tool_action"]);
+  for (const operation of input.operations.filter(({ id }) => !builtIns.has(id))) {
+    const intent = input.intents?.find(({ id }) => id === operation.id);
+    if (intent?.output.type === "template") outputs.push(intent.output.template!.replaceAll("{{request}}", input.request));
+  }
+
+  if (input.rules?.length) {
+    outputs.unshift(`Rules / constraints\n${input.rules.map((rule) => `[${rule.priority}] ${rule.name}\n${rule.body}`).join("\n\n")}`);
+  }
+  if (input.conversation?.length) {
+    outputs.unshift(`Conversation branch\n${input.conversation.map((question, index) => `${index + 1}. ${question}`).join("\n")}\n${input.conversation.length + 1}. ${input.request} (current)`);
+  }
+
+  return {
+    title: input.operations.length > 1 ? "Compiled multi-intent output" : "Compiled output",
+    text: outputs.join("\n\n---\n\n"),
+  };
+}

@@ -1,0 +1,11 @@
+{% extends "base.njk" %}
+{% block body %}
+<div class="app-shell" data-page="internal">
+  <header class="topbar">
+    <div class="topbar-start">{% block back %}<a class="back-link" href="/">← Prompt</a>{% endblock %}</div>
+    <a class="brand" href="/" aria-label="Scout home"><img src="/assets/scout-icon.png" alt=""><span>Scout</span></a>
+    <div class="topbar-end"><a class="button button-primary" href="/">New prompt</a></div>
+  </header>
+  {% block content %}{% endblock %}
+</div>
+{% endblock %}

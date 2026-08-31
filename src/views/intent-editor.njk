@@ -1,0 +1,36 @@
+{% extends "shell.njk" %}
+{% block title %}{{ intent.name }} — Scout{% endblock %}
+{% block back %}<a class="back-link" href="/intents">← Intents</a>{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="intent-editor">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Scout</a><span>›</span><a href="/intents">Intents</a><span>›</span><span>{{ intent.name }}</span></nav>
+  <div class="page-title"><h1>{{ intent.name }}</h1><p>Configure, validate and mock-test this routing primitive before it can become active.</p></div>
+  {% if saved %}<p class="notice notice-success">Intent saved.</p>{% endif %}{% if error %}<p class="notice notice-error">{{ error }}</p>{% endif %}
+  <div class="editor-layout">
+    <form class="panel editor-form" action="/intents/save" method="post" data-configuration-form data-kind="intent">
+      <header class="panel-header"><h2>Intent definition</h2><div class="mode-tabs"><button type="button" class="active" data-mode="simple">Simple</button><button type="button" data-mode="advanced">Advanced JSON</button></div></header>
+      <input type="hidden" name="mode" value="simple" data-mode-input><input type="hidden" name="source" value="{{ 'assisted' if intent.source == 'assisted' else 'manual' }}" data-source-input>
+      <div class="panel-body editor-fields" data-mode-panel="simple">
+        <label>ID<input name="id" value="{{ intent.id }}" required pattern="[a-z][a-z0-9_]*"></label>
+        <label>Name<input name="name" value="{{ intent.name }}" required></label>
+        <label class="field-wide">Description<textarea name="description" required>{{ intent.description }}</textarea></label>
+        <label class="field-wide">Matching phrases <small>One per line</small><textarea name="phrases">{{ intent.matcher.phrases | join('\n') }}</textarea></label>
+        <label>Required symbol types<select name="symbols" multiple size="5">{% for symbol in ['jira_ticket','github_pull_request','github_repository','tool','known_alias'] %}<option value="{{ symbol }}" {{ 'selected' if symbol in intent.matcher.symbols else '' }}>{{ symbol }}</option>{% endfor %}</select></label>
+        <label>Requirements <small>One per line</small><textarea name="requirements">{{ intent.requirements | join('\n') }}</textarea></label>
+        <label>Output type<select name="outputType"><option value="builtin" {{ 'selected' if intent.output.type == 'builtin' else '' }}>Built-in compiler</option><option value="template" {{ 'selected' if intent.output.type == 'template' else '' }}>Safe text template</option></select></label>
+        <label>Enabled<input class="checkbox" type="checkbox" name="enabled" {{ 'checked' if intent.enabled else '' }}></label>
+        <label class="field-wide">Output template <small>Use {{ '{{request}}' }} for the request</small><textarea name="template">{{ intent.output.template or '' }}</textarea></label>
+        <label class="field-wide">Examples <small>One per line</small><textarea name="examples" required>{{ intent.examples | join('\n') }}</textarea></label>
+      </div>
+      <div class="panel-body editor-fields" data-mode-panel="advanced" hidden><label class="field-wide">Intent JSON<textarea class="code-editor" name="raw">{{ raw }}</textarea></label></div>
+      <footer class="editor-actions"><button class="button" type="button" data-config-action="validate">Validate</button><button class="button" type="button" data-config-action="test">Test matcher</button><button class="button button-primary" type="submit">Save intent</button></footer>
+    </form>
+    <aside class="editor-aside">
+      <article class="panel"><header class="panel-header"><h2>Mock test</h2></header><div class="panel-body"><label>Example request<textarea name="testText" form="intent-test-helper">{{ intent.examples[0] }}</textarea></label><div class="preview-box" data-config-result>Validate or test to see a safe preview. Nothing is saved by these actions.</div></div></article>
+      <article class="panel"><header class="panel-header"><h2>Configuration assistant</h2><span class="tag">{{ assistant.id }}</span></header><div class="panel-body"><p class="empty-state">Describe an intent. A disabled draft is returned for review; it is never saved automatically.</p><label>Request<textarea data-assistant-request {{ 'disabled' if not assistant.available else '' }}></textarea></label><button class="button" type="button" data-assistant-action="/assistant/intents" {{ 'disabled' if not assistant.available else '' }}>Create draft</button>{% if not assistant.available %}<p class="field-help">Unavailable in this mode. Manual editing remains available.</p>{% endif %}</div></article>
+    </aside>
+  </div>
+  <form id="intent-test-helper" hidden></form>
+  {% if intent.overridden or intent.source == 'manual' or intent.source == 'assisted' %}<form class="danger-zone" action="/intents/{{ intent.id }}/delete" method="post"><button class="button" type="submit">{{ 'Reset built-in override' if intent.overridden else 'Delete intent' }}</button></form>{% endif %}
+</main>
+{% endblock %}

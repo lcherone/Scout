@@ -1,0 +1,13 @@
+{% extends "shell.njk" %}
+{% block title %}{{ page.title }} — Scout{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="{{ slug or 'not-found' }}">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Scout</a><span>/</span><span aria-current="page">{{ page.title }}</span></nav>
+  <header class="page-title"><h1>{{ page.title }}</h1><p>{{ page.description }}</p></header>
+  <section class="placeholder-panel">
+    <img src="/assets/scout-icon.png" alt="">
+    <h2>Foundation ready</h2>
+    <p>{{ page.detail }}</p>
+  </section>
+</main>
+{% endblock %}

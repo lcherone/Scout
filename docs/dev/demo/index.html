@@ -1,0 +1,1353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scout — Local AI context router</title>
+<style>
+:root{
+  --bg:#090b10;
+  --surface:#0f1219;
+  --surface-2:#141821;
+  --surface-3:#191e29;
+  --border:#242a36;
+  --border-strong:#333b4d;
+  --text:#f4f6fb;
+  --muted:#929aa9;
+  --muted-2:#687181;
+  --accent:#8f84ff;
+  --accent-soft:#1b1835;
+  --green:#69ddb1;
+  --green-soft:#10251d;
+  --blue:#73bfff;
+  --amber:#f3c777;
+  --shadow:0 30px 100px rgba(0,0,0,.38);
+  --radius:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{min-height:100vh}
+button,textarea,input{font:inherit}
+button{cursor:pointer}
+a{color:inherit}
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+.tiny{font-size:11px;color:var(--muted)}
+.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.14em;color:var(--muted)}
+.logo{
+  width:34px;height:34px;border-radius:10px;
+  display:grid;place-items:center;
+  font-size:12px;font-weight:800;letter-spacing:-.04em;
+  background:linear-gradient(145deg,#968cff,#5dbdf1);
+  color:#0b0d12;
+  box-shadow:0 8px 30px rgba(114,102,255,.2)
+}
+.logo.small{width:28px;height:28px;border-radius:8px;font-size:10px}
+.brand-image{width:54px;height:54px;object-fit:contain;display:block;filter:drop-shadow(0 10px 28px rgba(80,110,255,.22))}
+.brand-image.small{width:30px;height:30px;filter:drop-shadow(0 6px 14px rgba(80,110,255,.18))}
+.landing-logo.brand-image{margin-bottom:30px}
+
+.btn{
+  appearance:none;border:1px solid var(--border);background:var(--surface-2);color:var(--text);
+  min-height:36px;padding:0 12px;border-radius:10px;font-weight:620
+}
+.btn:hover{border-color:var(--border-strong);background:#181d27}
+.btn.primary{background:var(--text);color:#11141b;border-color:transparent}
+.btn.quiet{background:transparent}
+.btn.icon{width:36px;padding:0}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;
+  border:1px solid var(--border);border-radius:999px;padding:4px 8px;
+  color:#c7cddb;font-size:11px;background:#10141b
+}
+.pill.good{border-color:#285a48;background:var(--green-soft);color:#91e6c5}
+.pill.intent{border-color:#4d477f;background:var(--accent-soft);color:#c0b9ff}
+.pill.tool{border-color:#42546b;background:#101d28;color:#9dd0f3}
+.dot{width:6px;height:6px;border-radius:99px;background:currentColor}
+
+/* LANDING */
+#landing{min-height:100vh;display:grid;grid-template-rows:1fr auto}
+.landing-main{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  width:min(900px,calc(100% - 32px));margin:0 auto;padding:70px 0 34px
+}
+.landing-logo{margin-bottom:32px}
+.landing-main h1{
+  margin:0 0 24px;text-align:center;font-size:34px;line-height:1.08;
+  letter-spacing:-.045em;font-weight:690
+}
+.composer{
+  width:min(800px,100%);
+  border:1px solid var(--border);border-radius:20px;
+  background:linear-gradient(180deg,#121721,#0e1118);
+  box-shadow:var(--shadow);padding:13px
+}
+.composer textarea{
+  width:100%;min-height:112px;border:0;outline:0;resize:vertical;background:transparent;
+  color:var(--text);padding:10px;font-size:16px;line-height:1.5
+}
+.composer textarea::placeholder{color:#666e7c}
+.composer-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 4px 2px 8px}
+.landing-hint{font-size:11px;color:var(--muted-2)}
+.examples{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+.example{
+  background:transparent;border:1px solid transparent;color:var(--muted);
+  padding:6px 8px;border-radius:8px;font-size:12px
+}
+.example:hover{color:var(--text);background:var(--surface);border-color:var(--border)}
+.known-strip{
+  margin-top:30px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;
+  width:min(800px,100%)
+}
+.known-item{
+  border:0;background:transparent;color:var(--muted);
+  padding:5px 7px;border-radius:8px;font-size:12px
+}
+.known-item b{color:#cfd4df;margin-left:3px}
+.known-item:hover{background:var(--surface);color:var(--text)}
+.landing-footer{
+  border-top:1px solid rgba(36,42,54,.55);
+  padding:10px 20px 12px;color:var(--muted-2);font-size:12px
+}
+.footer-nav{
+  display:flex;justify-content:center;align-items:center;gap:20px;flex-wrap:wrap
+}
+.footer-nav button{background:none;border:0;color:inherit;padding:4px}
+.footer-nav button:hover{color:var(--text)}
+.integration-status{
+  display:flex;justify-content:center;align-items:center;gap:14px;flex-wrap:wrap;
+  margin-top:7px;font-size:10px;color:var(--muted-2)
+}
+.status-item{display:inline-flex;align-items:center;gap:5px}
+.status-dot{width:6px;height:6px;border-radius:99px;background:var(--muted-2)}
+.status-dot.ok{background:#69ddb1}
+.status-dot.off{background:#f0747f}
+.status-origin{opacity:.7;margin-left:3px}
+
+/* PAGE SHELL AFTER LEAVING LANDING */
+.app-page{min-height:100vh}
+.topbar{
+  height:58px;border-bottom:1px solid var(--border);
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
+  width:100%;padding:0 22px;background:rgba(9,11,16,.91);backdrop-filter:blur(18px);
+  position:sticky;top:0;z-index:20
+}
+.topbar .left{justify-self:start}
+.topbar .right{justify-self:end;display:flex;gap:8px}
+.brand-center{display:flex;align-items:center;gap:9px;font-weight:680;letter-spacing:-.02em}
+.back{
+  border:0;background:transparent;color:var(--muted);padding:6px 8px;border-radius:8px
+}
+.back:hover{background:var(--surface-2);color:var(--text)}
+.page{
+  width:min(1140px,calc(100% - 32px));margin:0 auto;padding:30px 0 46px
+}
+.page.narrow{width:min(940px,calc(100% - 32px))}
+.page-title{margin-bottom:24px}
+.page-title h1{margin:4px 0 6px;font-size:28px;letter-spacing:-.04em}
+.page-title p{margin:0;color:var(--muted);max-width:680px}
+.card{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
+.card + .card{margin-top:14px}
+.card-head{
+  min-height:52px;padding:12px 15px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:12px
+}
+.card-body{padding:15px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px;align-items:start}
+.stack{display:grid;gap:16px}
+.stack .card + .card{margin-top:0}
+.query-line{font-size:17px;font-weight:650;letter-spacing:-.02em;margin-top:8px}
+.route-summary{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.intent-plan{display:grid;gap:9px}
+.intent-row{
+  display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:start;
+  padding:11px 12px;border:1px solid var(--border);border-radius:12px;background:#0c0f15
+}
+.intent-index{
+  width:24px;height:24px;border:1px solid var(--border);border-radius:7px;
+  display:grid;place-items:center;color:var(--muted);font-size:11px
+}
+.intent-row b{font-size:12px}
+.intent-row p{margin:2px 0 0;color:var(--muted);font-size:11px}
+.entity-wrap{display:flex;flex-wrap:wrap;gap:7px}
+.entity{
+  border:1px solid var(--border);border-radius:10px;background:var(--surface-2);
+  padding:8px 10px
+}
+.entity b{display:block;font-size:11px}
+.entity span{font-size:10px;color:var(--muted)}
+.prompt{
+  white-space:pre-wrap;background:#0b0e14;border:1px solid var(--border);
+  border-radius:12px;padding:14px;min-height:220px;color:#dce1ec;
+  font:12px/1.62 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace
+}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.fact{
+  display:grid;grid-template-columns:8px 1fr;gap:9px;padding:10px 0;
+  border-bottom:1px solid var(--border)
+}
+.fact:last-child{border-bottom:0}
+.fact-mark{width:6px;height:6px;border-radius:99px;background:var(--green);margin-top:6px}
+.fact b{display:block;font-size:11px}
+.fact span{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+.metric{display:flex;justify-content:space-between;align-items:end}
+.metric strong{font-size:23px}
+.followup{
+  display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end
+}
+.followup textarea{
+  width:100%;min-height:58px;resize:vertical;background:#0c0f15;border:1px solid var(--border);
+  border-radius:11px;outline:0;color:var(--text);padding:10px
+}
+
+/* FULL PAGE NAV DESTINATIONS */
+.toolbar{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:14px}
+.search{
+  width:min(460px,100%);height:38px;border:1px solid var(--border);border-radius:10px;
+  background:var(--surface);color:var(--text);padding:0 11px;outline:0
+}
+.table{border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--surface)}
+.table-row{
+  display:grid;grid-template-columns:1.3fr 1.5fr .8fr;
+  gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border)
+}
+.table-row:last-child{border-bottom:0}
+.table-row.header{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em;background:#0c0f15}
+.table-row b{font-size:12px}
+.table-row span{font-size:11px;color:var(--muted)}
+.nav-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.nav-card{
+  text-align:left;border:1px solid var(--border);border-radius:14px;background:var(--surface);
+  color:var(--text);padding:16px;min-height:122px
+}
+.nav-card:hover{border-color:var(--border-strong);background:var(--surface-2)}
+.nav-card b{display:block;margin-bottom:6px}
+.nav-card p{margin:0;color:var(--muted);font-size:11px}
+.nav-card strong{display:block;margin-top:14px;font-size:20px}
+.code{
+  background:#0b0e14;border:1px solid var(--border);padding:12px;border-radius:10px;
+  font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;color:#d8deeb
+}
+.empty-note{
+  border:1px dashed var(--border-strong);border-radius:14px;padding:28px;text-align:center;color:var(--muted)
+}
+
+.breadcrumbs{
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;
+  margin-bottom:16px;color:var(--muted);font-size:11px
+}
+.breadcrumbs button{
+  border:0;background:transparent;color:inherit;padding:0
+}
+.breadcrumbs button:hover{color:var(--text)}
+.breadcrumbs .sep{color:var(--muted-2)}
+.link-action{
+  border:0;background:transparent;color:#bcb5ff;padding:3px 0;font-weight:650
+}
+.link-action:hover{color:#dad6ff}
+.row-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.detail-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:14px}
+.kv{
+  display:grid;grid-template-columns:145px minmax(0,1fr);gap:12px;
+  padding:10px 0;border-bottom:1px solid var(--border)
+}
+.kv:last-child{border-bottom:0}
+.kv dt{color:var(--muted);font-size:11px}
+.kv dd{margin:0;font-size:12px}
+.tag-list{display:flex;gap:6px;flex-wrap:wrap}
+.stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.stat{
+  border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:12px
+}
+.stat span{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.09em}
+.stat strong{display:block;font-size:22px;margin-top:5px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.field{display:grid;gap:6px}
+.field.full{grid-column:1/-1}
+.field label{font-size:11px;color:var(--muted)}
+.field input,.field select,.field textarea{
+  width:100%;border:1px solid var(--border);background:#0c0f15;color:var(--text);
+  border-radius:10px;padding:10px;outline:0
+}
+.field textarea{min-height:100px;resize:vertical}
+.helper-card{
+  border:1px solid #454075;background:#14122b;border-radius:14px;padding:14px;margin-bottom:14px
+}
+.helper-card h3{margin:0 0 4px;font-size:13px}
+.helper-card p{margin:0 0 10px;color:#aaa4d2;font-size:11px}
+.helper-compose{display:grid;grid-template-columns:1fr auto;gap:8px}
+.helper-compose textarea{
+  min-height:70px;border:1px solid #4b4581;background:#0e0d1b;color:var(--text);
+  border-radius:10px;padding:10px;resize:vertical
+}
+.mode-tabs{display:flex;gap:7px;margin-bottom:14px}
+.mode-tabs button.active{background:var(--text);color:#10131a}
+.subtable{border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.subrow{
+  display:grid;grid-template-columns:1.1fr 1fr .8fr;gap:10px;padding:10px 12px;
+  border-bottom:1px solid var(--border);align-items:center
+}
+.subrow:last-child{border-bottom:0}
+.subrow span{font-size:11px;color:var(--muted)}
+@media(max-width:840px){
+  .detail-grid,.form-grid{grid-template-columns:1fr}
+  .stat-grid{grid-template-columns:repeat(2,1fr)}
+  .field.full{grid-column:auto}
+}
+
+@media(max-width:840px){
+  .grid{grid-template-columns:1fr}
+  .nav-grid{grid-template-columns:1fr}
+  .topbar{padding:0 12px}
+  .brand-center span{display:none}
+  .landing-main h1{font-size:29px}
+}
+@media(max-width:620px){
+  .footer-nav{gap:10px}
+  .integration-status{gap:9px}
+  .table-row{grid-template-columns:1fr}
+  .table-row.header{display:none}
+}
+</style>
+</head>
+<body>
+
+<!-- LANDING -->
+<section id="landing">
+  <main class="landing-main">
+    <img class="landing-logo brand-image" src="../assets/scout-icon.png" alt="Scout">
+    <h1>What would you like to do?</h1>
+
+    <div class="composer">
+      <textarea id="landingQuery" placeholder="Ask about work, a ticket, pull request, project, local tool, or anything else…"></textarea>
+      <div class="composer-row">
+        <span class="landing-hint">Local context first · multiple intents supported · AI only when useful</span>
+        <button class="btn primary" onclick="submitQuery()">Run ↵</button>
+      </div>
+    </div>
+
+    <div class="examples">
+      <button class="example" onclick="useExample('review')">Review a PR</button>
+      <button class="example" onclick="useExample('ticket')">Start a ticket</button>
+      <button class="example" onclick="useExample('multi')">Multi-step request</button>
+      <button class="example" onclick="useExample('stoker')">Use Stoker</button>
+    </div>
+
+    <div class="known-strip">
+      <button class="known-item" onclick="showSection('knowledge')">Projects <b>12</b></button>
+      <button class="known-item" onclick="showSection('knowledge')">Tickets <b>84</b></button>
+      <button class="known-item" onclick="showSection('knowledge')">People <b>31</b></button>
+      <button class="known-item" onclick="showSection('history')">Recent <b>18</b></button>
+    </div>
+  </main>
+
+  <footer class="landing-footer">
+    <div class="footer-nav">
+      <button onclick="showSection('knowledge')">Knowledge</button>
+      <button onclick="showSection('intents')">Intents</button>
+      <button onclick="showSection('tools')">Tools</button>
+      <button onclick="showSection('rules')">Rules</button>
+      <button onclick="showSection('mcp')">MCP</button>
+      <button onclick="showSection('history')">History</button>
+      <button onclick="showSection('settings')">Settings</button>
+    </div>
+    <div class="integration-status" aria-label="Integration status">
+      <span class="status-item"><span class="status-dot ok"></span>Jira</span>
+      <span class="status-item"><span class="status-dot ok"></span>GitHub</span>
+      <span class="status-item"><span class="status-dot off"></span>OpenAI</span>
+      <span class="status-item"><span class="status-dot ok"></span>MCP</span>
+      <span class="status-origin">read-only status · configured via .env</span>
+    </div>
+  </footer>
+</section>
+
+<!-- RESULT -->
+<section id="resultPage" class="app-page hidden">
+  <div class="topbar">
+    <div class="left"><button class="back" onclick="goHome()">← New prompt</button></div>
+    <div class="brand-center"><img class="brand-image small" src="../assets/scout-icon.png" alt=""><span>Scout</span></div>
+    <div class="right"><button class="btn quiet" onclick="showSection('knowledge')">Knowledge</button></div>
+  </div>
+
+  <main class="page">
+    <div class="grid">
+      <div class="stack">
+        <div class="card">
+          <div class="card-body">
+            <div class="route-summary" id="routeSummary"></div>
+            <div class="query-line" id="resultQuery"></div>
+            <div class="tiny" style="margin-top:5px">Parsed locally into an ordered plan. Shared symbols and context are resolved once.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <b>Resolved plan</b>
+            <span class="tiny" id="planCount"></span>
+          </div>
+          <div class="card-body">
+            <div class="intent-plan" id="intentPlan"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <b>Resolved context</b>
+            <span class="pill good">local memory + fresh sources</span>
+          </div>
+          <div class="card-body">
+            <div class="entity-wrap" id="entityWrap"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <b id="outputTitle">Compiled output</b>
+            <span class="pill good">ready</span>
+          </div>
+          <div class="card-body">
+            <div class="prompt" id="resultOutput"></div>
+            <div class="actions">
+              <button class="btn" onclick="copyOutput()">Copy</button>
+              <button class="btn">Run with Codex</button>
+              <button class="btn">Open in editor</button>
+              <button class="btn quiet" onclick="showSection('trace')">Inspect context</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-body">
+            <div class="eyebrow" style="margin-bottom:9px">Continue this request</div>
+            <div class="followup">
+              <textarea placeholder="Ask a follow-up. The resolved project, ticket, PR, people and tool context stays attached to this session."></textarea>
+              <button class="btn primary">Continue</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="stack">
+        <div class="card">
+          <div class="card-head"><b>Memory</b><span class="pill">SQLite</span></div>
+          <div class="card-body">
+            <div class="metric"><span class="muted">Entities touched</span><strong id="memoryCount">7</strong></div>
+            <div class="tiny" style="margin-top:8px">Source evidence, relationships and the interaction are retained locally.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><b>Relevant knowledge</b></div>
+          <div class="card-body" id="knowledgeFacts"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><b>Rules applied</b></div>
+          <div class="card-body" id="appliedRules"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</section>
+
+<!-- FULL PAGE SECTIONS -->
+<section id="sectionPage" class="app-page hidden">
+  <div class="topbar">
+    <div class="left"><button class="back" onclick="goHome()">← Prompt</button></div>
+    <div class="brand-center"><img class="brand-image small" src="../assets/scout-icon.png" alt=""><span>Scout</span></div>
+    <div class="right"><button class="btn primary" onclick="goHome()">New prompt</button></div>
+  </div>
+  <main id="sectionContent" class="page narrow"></main>
+</section>
+
+<script>
+const examples = {
+  review: 'Do a full code review of https://github.com/example-org/sample-storefront/pull/42',
+  ticket: 'I am about to start working on https://jira.example.test/browse/DEMO-1042',
+  multi: 'Before I start DEMO-1042, show me the ticket details, create a branch name and use stoker to list atlas-demo',
+  stoker: 'Can you check what staging sites exist for atlas-demo using stoker?'
+};
+
+function useExample(key){
+  document.getElementById('landingQuery').value = examples[key];
+  submitQuery();
+}
+
+function esc(v){
+  return String(v).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[s]));
+}
+
+function extractSymbols(q){
+  const jira = [...new Set(q.match(/\b[A-Z][A-Z0-9]+-\d+\b/g) || [])];
+  const pr = q.match(/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)/i);
+  const lower = q.toLowerCase();
+  const symbols = [];
+  jira.forEach(k => symbols.push({type:'Jira ticket', value:k}));
+  if(pr) symbols.push({type:'Pull request', value:`${pr[1]}/${pr[2]} #${pr[3]}`});
+  if(lower.includes('atlas-demo')) symbols.push({type:'Project / site', value:'atlas-demo'});
+  if(/\bstoker\b/i.test(q)) symbols.push({type:'CLI tool', value:'stoker'});
+  return symbols;
+}
+
+function resolvePlan(q){
+  const lower = q.toLowerCase();
+  const symbols = extractSymbols(q);
+  const intents = [];
+
+  // Intent matching is deliberately not position-dependent.
+  if(/code review|review (?:the )?(?:pr|pull request)|review https?:\/\/github/i.test(q)){
+    intents.push({
+      id:'code_review',
+      reason:'review wording + GitHub PR',
+      desc:'Gather PR metadata, changed files, review feedback, people and linked ticket context.'
+    });
+  }
+
+  if((/start(?:ing)?|about to work|work(?:ing)? on/.test(lower)) && /\b[A-Z][A-Z0-9]+-\d+\b/.test(q)){
+    intents.push({
+      id:'start_ticket',
+      reason:'work-start wording + Jira symbol',
+      desc:'Refresh the Jira ticket and compile the project/repository context needed to begin work.'
+    });
+  }
+
+  if(/show|details|tell me about|what do we know/.test(lower) && /\b[A-Z][A-Z0-9]+-\d+\b/.test(q)){
+    intents.push({
+      id:'ticket_details',
+      reason:'details request + Jira symbol',
+      desc:'Resolve remembered ticket knowledge first and refresh source data where appropriate.'
+    });
+  }
+
+  if(/branch name|create (?:a )?branch|suggest (?:a )?branch/.test(lower)){
+    intents.push({
+      id:'branch_name',
+      reason:'explicit branch operation',
+      desc:'Generate a deterministic branch name from the ticket, project alias and naming rules.'
+    });
+  }
+
+  if(/\bstoker\b/i.test(q)){
+    intents.push({
+      id:'cli.stoker',
+      reason:'registered tool mentioned anywhere in request',
+      desc:'Resolve the Stoker operation and symbols, validate arguments, then run the configured local adapter.'
+    });
+  }
+
+  if(/\bgit\b/i.test(q) && !/github/i.test(q)){
+    intents.push({
+      id:'cli.git',
+      reason:'registered local tool mentioned',
+      desc:'Resolve and validate the requested local Git operation.'
+    });
+  }
+
+  if(!intents.length){
+    intents.push({
+      id:'general_query',
+      reason:'no registered work intent matched',
+      desc:'Delegate the request to the configured assistant provider without injecting unrelated work context.'
+    });
+  }
+
+  return {intents, symbols};
+}
+
+function buildDemo(q){
+  const {intents, symbols} = resolvePlan(q);
+  const key=(q.match(/\b[A-Z][A-Z0-9]+-\d+\b/)||['DEMO-1042'])[0];
+  const hasReview=intents.some(x=>x.id==='code_review');
+  const hasBranch=intents.some(x=>x.id==='branch_name');
+  const hasStoker=intents.some(x=>x.id==='cli.stoker');
+  const hasTicket=intents.some(x=>['start_ticket','ticket_details','branch_name'].includes(x.id));
+
+  const entities=[...symbols];
+  if(hasTicket) entities.push({type:'Project',value:'Atlas Demo Store'});
+  if(hasReview) {
+    entities.push({type:'Repository',value:'example-org/sample-storefront'});
+    entities.push({type:'People',value:'PR author + reviewers'});
+  }
+
+  const unique=[];
+  const seen=new Set();
+  entities.forEach(e=>{
+    const k=e.type+'|'+e.value;
+    if(!seen.has(k)){seen.add(k);unique.push(e);}
+  });
+
+  let output = '';
+  let title = 'Compiled result';
+
+  if(intents.length > 1){
+    title='Compiled multi-step output';
+    output =
+`Request resolved into ${intents.length} operations sharing the same context.
+
+1. Load ${key} and resolve the owning project/repository.
+2. Present the current ticket details and remembered relationships.
+3. Generate branch:
+   ${key}-atlas-cache-catalog-lookups
+4. Run the registered Stoker read adapter for:
+   atlas-demo
+5. Store refreshed ticket/tool evidence and link it to the same project/session.
+
+When producing the final work prompt, include the refreshed Jira requirements, the project-specific prompt rules and the new Stoker context. Do not duplicate source context between operations.`;
+  } else if(hasReview){
+    title='Generated code-review prompt';
+    output =
+`Perform a full code review of the resolved pull request.
+
+Use the context supplied by Scout:
+- PR title, description, author and current state
+- changed files and diff evidence
+- existing review comments and reviewer identities
+- linked Jira ticket(s), when discovered
+- relevant repository/project rules
+- prior reviewer observations that are directly relevant
+
+Review for correctness, regressions, edge cases and requirement alignment.
+Order findings by severity and include file/line references where possible.
+Do not change code unless explicitly asked.`;
+  } else if(hasBranch){
+    title='Branch suggestion';
+    output=`${key}-atlas-cache-catalog-lookups`;
+  } else if(hasStoker){
+    title='Local tool result';
+    output =
+`Registered tool detected: stoker
+Requested target: atlas-demo
+
+The real application would resolve the configured Stoker action, validate its arguments, execute it locally with shell:false, parse any structured output, and remember the returned site/project information.`;
+  } else if(hasTicket){
+    title='Prepared ticket context';
+    output =
+`Prepare work for ${key}.
+
+Fetch/refresh the Jira issue, comments, links and project mapping.
+Load relevant local project/repository knowledge and scoped prompt rules.
+Suggest branch:
+${key}-atlas-cache-catalog-lookups
+
+Return the smallest coherent implementation plan, likely affected areas, risks and unclear requirements.`;
+  } else {
+    title='Assistant response route';
+    output =
+`No registered work intent matched.
+
+Route to the configured general assistant provider.
+Do not inject Jira, GitHub, project or reviewer context unless the request itself makes it relevant.`;
+  }
+
+  return {
+    intents,
+    entities:unique,
+    title,
+    output,
+    memory:Math.max(1,unique.length + intents.length),
+    facts:[
+      ['Shared symbol resolution','Entities are extracted once and shared across all matched intents.'],
+      ['Session context','Follow-ups inherit the resolved plan without replaying the whole history.'],
+      ['Source provenance','Jira, GitHub and CLI evidence remain distinguishable from derived knowledge.']
+    ],
+    rules:[
+      'global/base.md',
+      ...(hasTicket?['projects/atlas-demo.md']:[]),
+      ...(hasReview?['intents/code-review.md']:[]),
+      ...(hasBranch?['branch/atlas-demo.md']:[]),
+      ...(hasStoker?['tools/stoker.md']:[])
+    ]
+  };
+}
+
+function submitQuery(){
+  const q=document.getElementById('landingQuery').value.trim();
+  if(!q) return;
+  const d=buildDemo(q);
+
+  document.getElementById('landing').classList.add('hidden');
+  document.getElementById('sectionPage').classList.add('hidden');
+  document.getElementById('resultPage').classList.remove('hidden');
+
+  document.getElementById('resultQuery').textContent=q;
+  document.getElementById('routeSummary').innerHTML =
+    `<span class="pill good"><span class="dot"></span>deterministic plan</span>` +
+    `<span class="pill">${d.intents.length} intent${d.intents.length===1?'':'s'}</span>` +
+    (d.intents.some(i=>i.id.startsWith('cli.'))?`<span class="pill tool">local tool</span>`:'');
+
+  document.getElementById('planCount').textContent=`${d.intents.length} ordered operation${d.intents.length===1?'':'s'}`;
+  document.getElementById('intentPlan').innerHTML=d.intents.map((x,i)=>`
+    <div class="intent-row">
+      <div class="intent-index">${i+1}</div>
+      <div><b>${esc(x.id)}</b><p>${esc(x.desc)}</p></div>
+      <span class="pill intent">${esc(x.reason)}</span>
+    </div>`).join('');
+
+  document.getElementById('entityWrap').innerHTML=d.entities.length
+    ? d.entities.map(x=>`<div class="entity"><b>${esc(x.type)}</b><span>${esc(x.value)}</span></div>`).join('')
+    : `<span class="muted">No work entities were required.</span>`;
+
+  document.getElementById('outputTitle').textContent=d.title;
+  document.getElementById('resultOutput').textContent=d.output;
+  document.getElementById('memoryCount').textContent=d.memory;
+
+  document.getElementById('knowledgeFacts').innerHTML=d.facts.map(x=>`
+    <div class="fact"><span class="fact-mark"></span><div><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div></div>`).join('');
+
+  document.getElementById('appliedRules').innerHTML=d.rules.map(x=>`
+    <div class="fact"><span class="fact-mark" style="background:var(--accent)"></span><div><b>${esc(x)}</b><span>matched to resolved scope</span></div></div>`).join('');
+
+  window.scrollTo({top:0,behavior:'instant'});
+}
+
+function goHome(){
+  document.getElementById('resultPage').classList.add('hidden');
+  document.getElementById('sectionPage').classList.add('hidden');
+  document.getElementById('landing').classList.remove('hidden');
+  window.scrollTo({top:0,behavior:'instant'});
+}
+
+function copyOutput(){
+  navigator.clipboard?.writeText(document.getElementById('resultOutput').textContent);
+}
+
+const knowledgeCatalog = {
+  projects: {
+    title:'Projects',
+    description:'Projects are the main scope linking repositories, Jira work, people, rules, sites and previous interactions.',
+    rows:[
+      {id:'atlas-demo',name:'Atlas Demo Store',links:'84 tickets · 19 PRs · 12 people',updated:'Today'},
+      {id:'sample-storefront',name:'Sample Storefront',links:'14 tickets · 8 PRs · 5 people',updated:'Yesterday'},
+      {id:'example-project-beta',name:'Example Project Beta',links:'31 tickets · 11 PRs · 9 people',updated:'3 days ago'}
+    ]
+  },
+  tickets: {
+    title:'Tickets',
+    description:'Remembered Jira issues with their project relationships, source freshness and linked development work.',
+    rows:[
+      {id:'DEMO-1042',name:'DEMO-1042 — Cache catalog lookups',links:'Atlas Demo Store · 2 PRs · 4 interactions',updated:'Today'},
+      {id:'DEMO-1041',name:'DEMO-1041 — Saved cart behaviour',links:'Atlas Demo Store · 1 PR · 7 interactions',updated:'Yesterday'},
+      {id:'DEMO-2001',name:'DEMO-2001 — Sample catalog ordering',links:'Sample Storefront · 1 PR',updated:'4 days ago'}
+    ]
+  },
+  people: {
+    title:'People',
+    description:'People directory built from Jira, GitHub and remembered interactions. Identity links remain explicit rather than guessed.',
+    rows:[
+      {id:'reviewer-one',name:'Reviewer One',links:'18 tickets · 7 PR reviews · Atlas Demo Store',updated:'Today'},
+      {id:'reviewer-a',name:'Reviewer Two',links:'11 PR reviews · 5 project observations',updated:'2 days ago'},
+      {id:'requester-b',name:'Reporter One',links:'22 Jira tickets · 3 projects',updated:'6 days ago'}
+    ]
+  },
+  pull_requests: {
+    title:'Pull requests',
+    description:'Previously inspected GitHub pull requests, their authors, review feedback, linked tickets and source snapshots.',
+    rows:[
+      {id:'sample-42',name:'example-org/sample-storefront #42',links:'VM project · 1 linked ticket · 3 reviewers',updated:'Today'},
+      {id:'atlas-2291',name:'example-org/atlas-demo-store #2291',links:'DEMO-1042 · 2 reviewers',updated:'Yesterday'}
+    ]
+  },
+  repositories: {
+    title:'Repositories',
+    description:'Known repositories, local paths, project ownership, aliases and repository-specific rules.',
+    rows:[
+      {id:'example-org-atlas-demo',name:'example-org/atlas-demo-store',links:'Atlas Demo Store · local path configured',updated:'Today'},
+      {id:'example-org-vm',name:'example-org/sample-storefront',links:'Sample Storefront · local path configured',updated:'Yesterday'}
+    ]
+  },
+  sites: {
+    title:'Sites & environments',
+    description:'Local/Stoker-derived site knowledge with explicit freshness and project relationships.',
+    rows:[
+      {id:'atlas-demo-stage',name:'atlas-demo',links:'Atlas Demo Store · Stoker · staging',updated:'12 minutes ago'},
+      {id:'example-project-beta-stage',name:'example-project-beta',links:'Example Project Beta · Stoker · staging',updated:'Yesterday'}
+    ]
+  }
+};
+
+const detailRecords = {
+  'projects:atlas-demo': {
+    title:'Atlas Demo Store',
+    subtitle:'Project',
+    summary:[
+      ['Aliases','atlas-demo · atlas · DEMO'],
+      ['Jira projects','DEMO'],
+      ['Repositories','example-org/atlas-demo-store'],
+      ['Local paths','/example/projects/atlas-demo'],
+      ['Sites','atlas-demo'],
+      ['Branch alias','atlas']
+    ],
+    linked:[
+      ['Tickets','84','knowledgeList("tickets")'],
+      ['Pull requests','19','knowledgeList("pull_requests")'],
+      ['People','12','knowledgeList("people")'],
+      ['Rules','4','showSection("rules")']
+    ],
+    facts:[
+      'Project-specific prompt rules are configured.',
+      'Stoker symbol `atlas-demo` is linked to this project.',
+      'Branch naming uses project alias `atlas`.'
+    ]
+  },
+  'tickets:DEMO-1042': {
+    title:'DEMO-1042',
+    subtitle:'Jira ticket',
+    summary:[
+      ['Summary','Cache catalog lookups'],
+      ['Project','Atlas Demo Store'],
+      ['Status','In Progress'],
+      ['Reporter','Reporter One'],
+      ['Assignee','Developer One'],
+      ['Last Jira refresh','Today 19:42']
+    ],
+    linked:[
+      ['Project','Atlas Demo Store','knowledgeDetail("projects","atlas-demo")'],
+      ['Pull requests','2','knowledgeList("pull_requests")'],
+      ['People','4','knowledgeList("people")'],
+      ['Interactions','7','showSection("history")']
+    ],
+    facts:[
+      'Suggested branch: DEMO-1042-atlas-cache-catalog-lookups',
+      'Two remembered PR relationships exist.',
+      'Ticket source evidence is newer than derived summaries.'
+    ]
+  },
+  'people:reviewer-one': {
+    title:'Reviewer One',
+    subtitle:'Person',
+    summary:[
+      ['GitHub identity','reviewer-one'],
+      ['Jira identity','Explicitly linked'],
+      ['Projects','Atlas Demo Store · Example Project Gamma'],
+      ['First seen','2026-05-22'],
+      ['Last seen','Today']
+    ],
+    linked:[
+      ['Tickets mentioned on','18','knowledgeList("tickets")'],
+      ['PR reviews','7','knowledgeList("pull_requests")'],
+      ['Projects','2','knowledgeList("projects")'],
+      ['Observations','5','knowledgePersonObservations("reviewer-one")']
+    ],
+    facts:[
+      'Reviewer observations are evidence-backed and tied to the originating PR/comment.',
+      'No universal coding preference is inferred automatically.',
+      'Identity merge was explicitly confirmed.'
+    ]
+  }
+};
+
+function breadcrumbs(items){
+  return `<div class="breadcrumbs">${items.map((x,i)=>{
+    const content=x.action?`<button onclick='${x.action}'>${esc(x.label)}</button>`:`<span>${esc(x.label)}</span>`;
+    return content+(i<items.length-1?`<span class="sep">/</span>`:'');
+  }).join('')}</div>`;
+}
+
+function knowledgeHome(){
+  const d=sectionData.knowledge;
+  document.getElementById('sectionContent').innerHTML=`
+    ${breadcrumbs([{label:'Knowledge'}])}
+    <div class="page-title">
+      <div class="eyebrow">Scout</div>
+      <h1>${esc(d.title)}</h1>
+      <p>${esc(d.subtitle)}</p>
+    </div>
+    ${d.body}`;
+}
+
+function knowledgeList(kind){
+  const d=knowledgeCatalog[kind];
+  document.getElementById('landing').classList.add('hidden');
+  document.getElementById('resultPage').classList.add('hidden');
+  document.getElementById('sectionPage').classList.remove('hidden');
+
+  const rows=d.rows.map(r=>`
+    <div class="table-row">
+      <div><b>${esc(r.name)}</b></div>
+      <span>${esc(r.links)}</span>
+      <div class="row-actions"><span>${esc(r.updated)}</span><button class="link-action" onclick='knowledgeDetail(${JSON.stringify(kind)},${JSON.stringify(r.id)})'>View →</button></div>
+    </div>`).join('');
+
+  document.getElementById('sectionContent').innerHTML=`
+    ${breadcrumbs([
+      {label:'Knowledge',action:'knowledgeHome()'},
+      {label:d.title}
+    ])}
+    <div class="page-title">
+      <h1>${esc(d.title)}</h1>
+      <p>${esc(d.description)}</p>
+    </div>
+    <div class="toolbar">
+      <input class="search" placeholder="Search ${esc(d.title.toLowerCase())}…">
+      <button class="btn">Add note</button>
+    </div>
+    <div class="table">
+      <div class="table-row header"><span>${esc(d.title.slice(0,-1) || d.title)}</span><span>Linked context</span><span>Updated / Action</span></div>
+      ${rows}
+    </div>`;
+  window.scrollTo({top:0,behavior:'instant'});
+}
+
+function genericDetail(kind,id){
+  const collection=knowledgeCatalog[kind];
+  const row=collection?.rows.find(x=>x.id===id);
+  return {
+    title:row?.name || id,
+    subtitle:collection?.title.slice(0,-1) || 'Knowledge item',
+    summary:[
+      ['Canonical key',id],
+      ['Linked context',row?.links || 'Known relationships'],
+      ['Last updated',row?.updated || 'Unknown'],
+      ['Source','Local memory']
+    ],
+    linked:[
+      ['Related projects','1','knowledgeList("projects")'],
+      ['Related tickets','3','knowledgeList("tickets")'],
+      ['People','2','knowledgeList("people")'],
+      ['Interactions','4','showSection("history")']
+    ],
+    facts:['This detail page is driven by the entity graph.','All linked records remain navigable in both directions.']
+  };
+}
+
+function knowledgeDetail(kind,id){
+  const d=detailRecords[`${kind}:${id}`] || genericDetail(kind,id);
+  const parent=knowledgeCatalog[kind];
+  const summary=d.summary.map(x=>`<div class="kv"><dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd></div>`).join('');
+  const linked=d.linked.map(x=>`
+    <div class="subrow">
+      <b>${esc(x[0])}</b>
+      <span>${esc(x[1])}</span>
+      <div style="text-align:right"><button class="link-action" onclick='${x[2]}'>View →</button></div>
+    </div>`).join('');
+  const facts=d.facts.map(x=>`<div class="fact"><span class="fact-mark"></span><div><span>${esc(x)}</span></div></div>`).join('');
+
+  document.getElementById('sectionContent').innerHTML=`
+    ${breadcrumbs([
+      {label:'Knowledge',action:'knowledgeHome()'},
+      {label:parent.title,action:`knowledgeList(${JSON.stringify(kind)})`},
+      {label:d.title}
+    ])}
+    <div class="page-title">
+      <div class="eyebrow">${esc(d.subtitle)}</div>
+      <h1>${esc(d.title)}</h1>
+      <p>All remembered facts, source relationships and linked entities for this record.</p>
+    </div>
+    <div class="detail-grid">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><b>Details</b><button class="btn">Edit note</button></div>
+          <div class="card-body">${summary}</div>
+        </div>
+        <div class="card">
+          <div class="card-head"><b>Linked records</b><span class="tiny">bidirectional relationships</span></div>
+          <div class="card-body"><div class="subtable">${linked}</div></div>
+        </div>
+      </div>
+      <aside class="stack">
+        <div class="card">
+          <div class="card-head"><b>Known facts</b></div>
+          <div class="card-body">${facts}</div>
+        </div>
+        <div class="card">
+          <div class="card-head"><b>Source state</b></div>
+          <div class="card-body">
+            <div class="kv"><dt>Evidence</dt><dd>Current</dd></div>
+            <div class="kv"><dt>Derived knowledge</dt><dd>3 items</dd></div>
+            <div class="kv"><dt>Interactions</dt><dd>Linked</dd></div>
+          </div>
+        </div>
+      </aside>
+    </div>`;
+  window.scrollTo({top:0,behavior:'instant'});
+}
+
+function knowledgePersonObservations(id){
+  document.getElementById('sectionContent').innerHTML=`
+    ${breadcrumbs([
+      {label:'Knowledge',action:'knowledgeHome()'},
+      {label:'People',action:'knowledgeList("people")'},
+      {label:'Reviewer One',action:'knowledgeDetail("people","reviewer-one")'},
+      {label:'Observations'}
+    ])}
+    <div class="page-title">
+      <h1>Reviewer observations</h1>
+      <p>Evidence-backed observations associated with this person. These are not automatically promoted into universal rules.</p>
+    </div>
+    <div class="table">
+      <div class="table-row header"><span>Observation</span><span>Source</span><span>Action</span></div>
+      <div class="table-row"><b>Requested use of an existing interface</b><span>PR #2184 · review comment</span><div class="row-actions"><button class="link-action">View source →</button></div></div>
+      <div class="table-row"><b>Preferred existing project pattern over new abstraction</b><span>PR #2140 · review comment</span><div class="row-actions"><button class="link-action">View source →</button></div></div>
+    </div>`;
+}
+
+function managementStats(type){
+  const stats={
+    intents:[['Enabled','12'],['Disabled','2'],['Runs','184'],['AI-created','3']],
+    tools:[['Enabled','5'],['Disabled','1'],['Runs','96'],['Read-only','4']],
+    rules:[['Enabled','18'],['Disabled','3'],['Matches','422'],['AI-created','4']]
+  }[type];
+  return `<div class="stat-grid">${stats.map(x=>`<div class="stat"><span>${x[0]}</span><strong>${x[1]}</strong></div>`).join('')}</div>`;
+}
+
+function managementEditor(type,id=null){
+  const labels={intents:'Intent',tools:'Tool',rules:'Rule'};
+  const singular=labels[type];
+  const editing=!!id;
+  const title=editing?`Edit ${singular}`:`Add ${singular}`;
+  const helperPrompt={
+    intents:'Example: When I ask to prepare a PR for review, gather the ticket, PR details and project rules, then create a checklist.',
+    tools:'Example: Add a webpage lookup tool which accepts a URL, fetches the page safely and returns readable text.',
+    rules:'Example: For Atlas Demo Store code reviews, always check neighbouring implementations before suggesting a new abstraction.'
+  }[type];
+
+  document.getElementById('sectionContent').innerHTML=`
+    ${breadcrumbs([
+      {label:type[0].toUpperCase()+type.slice(1),action:`showSection(${JSON.stringify(type)})`},
+      {label:title}
+    ])}
+    <div class="page-title">
+      <div class="eyebrow">${esc(singular)} configuration</div>
+      <h1>${esc(title)}</h1>
+      <p>Use the guided builder for the common case, or switch to advanced mode to inspect the complete structured definition.</p>
+    </div>
+
+    <div class="helper-card">
+      <h3>Intelligence helper</h3>
+      <p>Describe the behaviour in plain English. The assistant proposes a structured definition; nothing is saved until you review it.</p>
+      <div class="helper-compose">
+        <textarea placeholder="${esc(helperPrompt)}"></textarea>
+        <button class="btn primary" onclick="simulateAIBuilder('${type}')">Build draft</button>
+      </div>
+    </div>
+
+    <div class="mode-tabs">
+      <button class="btn active" id="simpleTab" onclick="switchEditMode('simple')">Simple</button>
+      <button class="btn" id="advancedTab" onclick="switchEditMode('advanced')">Advanced</button>
+    </div>
+
+    <div id="simpleEditor" class="card">
+      <div class="card-head"><b>Guided configuration</b><span class="tiny">recommended</span></div>
+      <div class="card-body">${simpleEditorFields(type,id)}</div>
+    </div>
+
+    <div id="advancedEditor" class="card hidden">
+      <div class="card-head"><b>Structured definition</b><span class="tiny">advanced</span></div>
+      <div class="card-body">
+        <div class="field full">
+          <label>${esc(singular)} definition</label>
+          <textarea style="min-height:360px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace">${esc(advancedDefinition(type,id))}</textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="card-head"><b>Development contract</b><span class="pill good">mock-first</span></div>
+      <div class="card-body">
+        <div class="subtable">
+          <div class="subrow"><b>Fixture coverage</b><span>Required before activation</span><span>✓ mocked</span></div>
+          <div class="subrow"><b>Contract tests</b><span>Routing + output/action</span><span>4 cases</span></div>
+          <div class="subrow"><b>UI test</b><span>Create/edit/test flow</span><span>✓ covered</span></div>
+        </div>
+        <div class="tiny" style="margin-top:9px">Live Jira/GitHub/CLI calls are not used by normal development tests. New executable tools remain disabled until validation and mock tests pass.</div>
+      </div>
+    </div>
+
+    <div class="actions" style="justify-content:flex-end">
+      <button class="btn quiet" onclick="showSection('${type}')">Cancel</button>
+      <button class="btn">Validate</button>
+      <button class="btn primary">Save ${esc(singular)}</button>
+    </div>`;
+  window.scrollTo({top:0,behavior:'instant'});
+}
+
+function simpleEditorFields(type,id){
+  if(type==='intents') return `
+    <div class="form-grid">
+      <div class="field"><label>Name</label><input value="${id||''}" placeholder="prepare_pr"></div>
+      <div class="field"><label>Status</label><select><option>Enabled</option><option>Disabled</option></select></div>
+      <div class="field full"><label>When should this match?</label><textarea placeholder="Describe the wording, symbols or situations that should trigger this intent."></textarea></div>
+      <div class="field full"><label>What should it do?</label><textarea placeholder="Describe the ordered enrichment/actions/output for this intent."></textarea></div>
+      <div class="field"><label>Required symbols</label><input placeholder="jira_ticket, pull_request"></div>
+      <div class="field"><label>Output type</label><select><option>Prompt</option><option>Structured result</option><option>Action</option></select></div>
+    </div>`;
+  if(type==='tools') return `
+    <div class="form-grid">
+      <div class="field"><label>Name</label><input value="${id||''}" placeholder="webpage"></div>
+      <div class="field"><label>Status</label><select><option>Enabled</option><option>Disabled</option></select></div>
+      <div class="field"><label>Tool type</label><select><option>CLI executable</option><option>HTTP / webpage</option><option>Local adapter</option></select></div>
+      <div class="field"><label>Mode</label><select><option>Read</option><option>Write</option><option>Dangerous</option></select></div>
+      <div class="field full"><label>What does this tool do?</label><textarea placeholder="Describe its purpose and expected inputs."></textarea></div>
+      <div class="field"><label>Input</label><input placeholder="url"></div>
+      <div class="field"><label>Validation</label><input placeholder="https URL only"></div>
+      <div class="field full"><label>Implementation / adapter</label><input placeholder="src/integrations/tools/webpage.ts"></div>
+    </div>`;
+  return `
+    <div class="form-grid">
+      <div class="field"><label>Name</label><input value="${id||''}" placeholder="atlas-code-review"></div>
+      <div class="field"><label>Status</label><select><option>Enabled</option><option>Disabled</option></select></div>
+      <div class="field"><label>Scope</label><select><option>Project</option><option>Intent</option><option>Repository</option><option>Person</option><option>Tool</option><option>Global</option></select></div>
+      <div class="field"><label>Target</label><input placeholder="atlas-demo"></div>
+      <div class="field"><label>Priority</label><input value="100"></div>
+      <div class="field full"><label>Prompt rule</label><textarea placeholder="The prompt fragment injected when this rule matches."></textarea></div>
+    </div>`;
+}
+
+function advancedDefinition(type,id){
+  if(type==='intents') return `{
+  "id": "${id||'prepare_pr'}",
+  "enabled": true,
+  "match": {
+    "phrases": [],
+    "requiredSymbols": []
+  },
+  "steps": [],
+  "output": "prompt"
+}`;
+  if(type==='tools') return `{
+  "id": "${id||'webpage'}",
+  "enabled": true,
+  "type": "http",
+  "mode": "read",
+  "inputs": {
+    "url": {
+      "type": "url",
+      "protocols": ["https"]
+    }
+  },
+  "adapter": "webpage"
+}`;
+  return `---
+id: ${id||'atlas-code-review'}
+enabled: true
+priority: 100
+projects:
+  - atlas-demo
+intents:
+  - code_review
+---
+
+Add the scoped prompt rule here.`;
+}
+
+function switchEditMode(mode){
+  document.getElementById('simpleEditor').classList.toggle('hidden',mode!=='simple');
+  document.getElementById('advancedEditor').classList.toggle('hidden',mode!=='advanced');
+  document.getElementById('simpleTab').classList.toggle('active',mode==='simple');
+  document.getElementById('advancedTab').classList.toggle('active',mode==='advanced');
+}
+
+function simulateAIBuilder(type){
+  const example={
+    intents:'Draft created: match “prepare PR” requests containing a GitHub PR or Jira key, enrich PR/ticket/project context, then output a review checklist.',
+    tools:'Draft created: read-only webpage tool with one validated HTTPS URL input, fetch timeout, response-size limit and readable-text output.',
+    rules:'Draft created: project-scoped Atlas Demo Store rule with code_review intent condition and priority 100.'
+  }[type];
+  alert(example);
+}
+
+const sectionData = {
+  knowledge:{
+    title:'Knowledge',
+    subtitle:'Everything the router has learned or resolved, organised around durable entities rather than conversations.',
+    body:`
+      <div class="toolbar">
+        <input class="search" placeholder="Search projects, tickets, people, repositories, aliases…">
+        <button class="btn">Add note</button>
+      </div>
+      <div class="nav-grid">
+        <button class="nav-card" onclick="knowledgeList('projects')"><b>Projects</b><p>Project aliases, repositories, Jira mappings, sites and durable project facts.</p><strong>12</strong></button>
+        <button class="nav-card" onclick="knowledgeList('tickets')"><b>Tickets</b><p>Remembered Jira issues, relationships, source freshness and related work.</p><strong>84</strong></button>
+        <button class="nav-card" onclick="knowledgeList('people')"><b>People</b><p>Known Jira/GitHub identities and evidence-backed reviewer observations.</p><strong>31</strong></button>
+        <button class="nav-card" onclick="knowledgeList('pull_requests')"><b>Pull requests</b><p>Previously inspected PRs, feedback and linked tickets.</p><strong>46</strong></button>
+        <button class="nav-card" onclick="knowledgeList('repositories')"><b>Repositories</b><p>Project relationships, local paths, aliases and repository knowledge.</p><strong>14</strong></button>
+        <button class="nav-card" onclick="knowledgeList('sites')"><b>Sites & environments</b><p>Local or Stoker-derived staging context with freshness timestamps.</p><strong>19</strong></button>
+      </div>`
+  },
+  intents:{
+    title:'Intents',
+    subtitle:'Composable request operations with explicit matching, enrichment and output behaviour. They can be added manually or drafted with the intelligence helper.',
+    body:`
+      ${managementStats('intents')}
+      <div class="toolbar">
+        <input class="search" placeholder="Search intents…">
+        <button class="btn primary" onclick="managementEditor('intents')">+ Add Intent</button>
+      </div>
+      <div class="table">
+        <div class="table-row header"><span>Intent</span><span>Usage / Matching</span><span>Actions</span></div>
+        <div class="table-row"><div><b>code_review</b><span style="display:block">Enabled</span></div><span>68 runs · PR + review wording</span><div class="row-actions"><button class="link-action" onclick="managementEditor('intents','code_review')">Edit</button><button class="link-action">Disable</button></div></div>
+        <div class="table-row"><div><b>start_ticket</b><span style="display:block">Enabled</span></div><span>52 runs · Jira + work-start wording</span><div class="row-actions"><button class="link-action" onclick="managementEditor('intents','start_ticket')">Edit</button><button class="link-action">Disable</button></div></div>
+        <div class="table-row"><div><b>branch_name</b><span style="display:block">Enabled</span></div><span>41 runs · explicit branch request</span><div class="row-actions"><button class="link-action" onclick="managementEditor('intents','branch_name')">Edit</button><button class="link-action">Disable</button></div></div>
+      </div>`
+  },
+  tools:{
+    title:'Tools',
+    subtitle:'Managed local/external capabilities with explicit inputs, validation, safety mode, adapter implementation and usage history.',
+    body:`
+      ${managementStats('tools')}
+      <div class="toolbar">
+        <input class="search" placeholder="Search tools…">
+        <button class="btn primary" onclick="managementEditor('tools')">+ Add Tool</button>
+      </div>
+      <div class="table">
+        <div class="table-row header"><span>Tool</span><span>Capability / Usage</span><span>Actions</span></div>
+        <div class="table-row"><div><b>Stoker</b><span style="display:block">Read · CLI</span></div><span>44 runs · list / inspect staging context</span><div class="row-actions"><button class="link-action" onclick="managementEditor('tools','stoker')">Edit</button><button class="link-action">Disable</button></div></div>
+        <div class="table-row"><div><b>Git</b><span style="display:block">Read/write · CLI</span></div><span>31 runs · status / branch / log</span><div class="row-actions"><button class="link-action" onclick="managementEditor('tools','git')">Edit</button><button class="link-action">Disable</button></div></div>
+        <div class="table-row"><div><b>Codex</b><span style="display:block">Explicit execution</span></div><span>21 runs · command provider</span><div class="row-actions"><button class="link-action" onclick="managementEditor('tools','codex')">Edit</button><button class="link-action">Disable</button></div></div>
+      </div>`
+  },
+  rules:{
+    title:'Prompt rules',
+    subtitle:'Scoped prompt fragments with CRUD, matching conditions and an optional intelligence helper for creating a structured rule from plain English.',
+    body:`
+      ${managementStats('rules')}
+      <div class="toolbar">
+        <input class="search" placeholder="Search rules…">
+        <button class="btn primary" onclick="managementEditor('rules')">+ Add Rule</button>
+      </div>
+      <div class="table">
+        <div class="table-row header"><span>Rule</span><span>Scope / Usage</span><span>Actions</span></div>
+        <div class="table-row"><div><b>global/base.md</b><span style="display:block">Enabled</span></div><span>Global · 184 matches</span><div class="row-actions"><button class="link-action" onclick="managementEditor('rules','global-base')">Edit</button><button class="link-action">Disable</button></div></div>
+        <div class="table-row"><div><b>projects/atlas-demo.md</b><span style="display:block">Enabled</span></div><span>Project · 72 matches</span><div class="row-actions"><button class="link-action" onclick="managementEditor('rules','atlas-demo')">Edit</button><button class="link-action">Disable</button></div></div>
+        <div class="table-row"><div><b>intents/code-review.md</b><span style="display:block">Enabled</span></div><span>Intent · 68 matches</span><div class="row-actions"><button class="link-action" onclick="managementEditor('rules','code-review')">Edit</button><button class="link-action">Disable</button></div></div>
+      </div>`
+  },
+  history:{
+    title:'History',
+    subtitle:'Every request is retained, but history is not blindly replayed into future prompts.',
+    body:`
+      <div class="table">
+        <div class="table-row header"><span>Request</span><span>Resolved plan</span><span>Context</span></div>
+        <div class="table-row"><b>Review sample-storefront PR #42</b><span>code_review</span><span>PR · ticket · people</span></div>
+        <div class="table-row"><b>Start DEMO-1042</b><span>start_ticket</span><span>ticket · Atlas Demo Store</span></div>
+        <div class="table-row"><b>List atlas-demo with Stoker</b><span>cli.stoker</span><span>project · site</span></div>
+      </div>`
+  },
+  mcp:{
+    title:'MCP',
+    subtitle:'The shared context and write-back interface used by Codex CLI, VS Code and other MCP-capable clients.',
+    body:`
+      <div class="stat-grid">
+        <div class="stat"><span>Status</span><strong>Ready</strong></div>
+        <div class="stat"><span>Tools exposed</span><strong>24</strong></div>
+        <div class="stat"><span>Write tools</span><strong>12</strong></div>
+        <div class="stat"><span>Last client</span><strong>Codex</strong></div>
+      </div>
+
+      <div class="detail-grid">
+        <div class="stack">
+          <div class="card">
+            <div class="card-head"><b>Client setup</b><span class="pill good">local stdio</span></div>
+            <div class="card-body">
+              <p class="muted" style="margin-top:0">The application generates client-specific setup from the installed Scout command. Credentials are never placed in MCP client configuration.</p>
+              <div class="code">command: scout
+args: ["mcp", "--stdio"]</div>
+              <div class="actions">
+                <button class="btn">Copy setup</button>
+                <button class="btn">Test connection</button>
+                <button class="btn quiet">View setup docs</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><b>Codex context lifecycle</b><span class="tiny">works even when the UI is bypassed</span></div>
+            <div class="card-body">
+              <div class="subtable">
+                <div class="subrow"><b>Before work</b><span>context.build</span><span>retrieve</span></div>
+                <div class="subrow"><b>Missing context</b><span>context.resolve / memory.search</span><span>recover</span></div>
+                <div class="subrow"><b>New discovery</b><span>memory.add_fact / memory.link</span><span>remember</span></div>
+                <div class="subrow"><b>Config change</b><span>intents / tools / rules CRUD</span><span>validate</span></div>
+                <div class="subrow"><b>Finish work</b><span>interactions.record</span><span>write back</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="stack">
+          <div class="card">
+            <div class="card-head"><b>Capabilities</b></div>
+            <div class="card-body">
+              <div class="fact"><span class="fact-mark"></span><div><b>Context</b><span>Build scoped task/project context and refresh resolvable sources.</span></div></div>
+              <div class="fact"><span class="fact-mark"></span><div><b>Memory</b><span>Create/update entities, facts, relationships and interactions.</span></div></div>
+              <div class="fact"><span class="fact-mark"></span><div><b>Configuration</b><span>CRUD intents, rules and tool registrations through schema validation.</span></div></div>
+              <div class="fact"><span class="fact-mark"></span><div><b>Tools</b><span>Inspect and run registered capabilities subject to their safety mode.</span></div></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><b>Write safety</b></div>
+            <div class="card-body">
+              <div class="tiny">Memory write-back is allowed for durable, evidence-backed discoveries. New executable tool registrations are created disabled until their adapter and mock tests pass.</div>
+            </div>
+          </div>
+        </aside>
+      </div>`
+  },
+  settings:{
+    title:'Settings',
+    subtitle:'Application behaviour and locally managed content. Jira, GitHub and OpenAI credentials live in .env and are intentionally not editable here.',
+    body:`
+      <div class="nav-grid">
+        <button class="nav-card"><b>Content & defaults</b><p>Default result density, naming preferences, knowledge presentation and other app-owned content settings.</p><strong>Manage</strong></button>
+        <button class="nav-card"><b>Memory & freshness</b><p>Source refresh thresholds, retained interaction behaviour and knowledge presentation preferences.</p><strong>Local</strong></button>
+        <button class="nav-card"><b>Appearance</b><p>Theme-ready CSS tokens. Light/dark/custom themes can be added later without rewriting components.</p><strong>Planned</strong></button>
+        <button class="nav-card"><b>Data & export</b><p>SQLite location, backup, export, import and local deletion controls.</p><strong>Manage</strong></button>
+        <button class="nav-card"><b>Development & mocks</b><p>Fixture catalogue, mock-first mode, live fixture capture and test diagnostics.</p><strong>Safe</strong></button>
+        <button class="nav-card" onclick="showSection('mcp')"><b>MCP setup</b><p>Client configuration, connection checks, exposed tools and write-back protocol.</p><strong>Ready</strong></button>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="card-head"><b>External integrations</b><span class="tiny">read-only status</span></div>
+        <div class="card-body">
+          <div class="integration-status" style="justify-content:flex-start;margin-top:0;font-size:11px">
+            <span class="status-item"><span class="status-dot ok"></span>Jira connected</span>
+            <span class="status-item"><span class="status-dot ok"></span>GitHub connected</span>
+            <span class="status-item"><span class="status-dot off"></span>OpenAI not configured</span>
+          </div>
+          <div class="tiny" style="margin-top:8px">Connection values are loaded from .env at process start and are never editable or displayed in the UI.</div>
+        </div>
+      </div>`
+  },
+  trace:{
+    title:'Context trace',
+    subtitle:'Inspect exactly why the router produced the result without exposing hidden application complexity.',
+    body:`
+      <div class="card">
+        <div class="card-head"><b>Compilation order</b></div>
+        <div class="card-body"><div class="code">query
+→ symbol extraction
+→ deterministic multi-intent plan
+→ shared entity resolution
+→ required source refresh
+→ memory upsert
+→ scoped fact retrieval
+→ matching prompt rules
+→ intent outputs
+→ final compiled result</div></div>
+      </div>`
+  }
+};
+
+function showSection(key){
+  const d=sectionData[key]||sectionData.knowledge;
+  document.getElementById('landing').classList.add('hidden');
+  document.getElementById('resultPage').classList.add('hidden');
+  document.getElementById('sectionPage').classList.remove('hidden');
+
+  document.getElementById('sectionContent').innerHTML=`
+    ${breadcrumbs([{label:d.title}])}
+    <div class="page-title">
+      <div class="eyebrow">Scout</div>
+      <h1>${esc(d.title)}</h1>
+      <p>${esc(d.subtitle)}</p>
+    </div>
+    ${d.body}`;
+  window.scrollTo({top:0,behavior:'instant'});
+}
+document.getElementById('landingQuery').addEventListener('keydown',e=>{
+  if((e.metaKey||e.ctrlKey) && e.key==='Enter') submitQuery();
+});
+</script>
+</body>
+</html>

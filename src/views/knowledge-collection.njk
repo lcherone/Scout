@@ -1,0 +1,10 @@
+{% extends "shell.njk" %}
+{% block title %}{{ collection.label }} — Scout{% endblock %}
+{% block back %}<a class="back-link" href="/knowledge">← Knowledge</a>{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="knowledge-collection">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/knowledge">Knowledge</a><span>›</span><span aria-current="page">{{ collection.label }}</span></nav>
+  <header class="page-title management-heading"><div><h1>{{ collection.label }}</h1><p>{{ entities | length }} stored record{{ '' if entities | length == 1 else 's' }}</p></div><a class="button button-primary" href="/knowledge/new?kind={{ collection.kind }}">Add {{ collection.label | lower }}</a></header>
+  <section class="panel"><div class="entity-table" role="list">{% for entity in entities %}<article role="listitem"><div><strong>{{ entity.title or entity.name }}</strong><span>{{ entity.canonicalKey }}</span></div><div class="entity-meta"><span>{{ 'MCP exposed' if entity.mcpExposed else 'MCP private' }}</span><span>{{ entity.factCount }} facts</span><span>{{ entity.relationshipCount }} links</span><a class="button" href="/knowledge/{{ collection.slug }}/{{ entity.id }}">View</a></div></article>{% else %}<p class="empty-state">Scout has not stored any {{ collection.label | lower }} yet.</p>{% endfor %}</div></section>
+</main>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "base.njk" %}
+{% block title %}Scout — Local context router{% endblock %}
+{% block body %}
+<div class="landing-shell" data-page="landing">
+  <main class="landing-main">
+    <img class="landing-logo" src="/assets/scout-icon.png" alt="Scout">
+    <h1>What would you like to do?</h1>
+
+    <form class="composer" action="/query" method="post">
+      <label class="sr-only" for="prompt">Request</label>
+      <textarea id="prompt" name="prompt" placeholder="Ask about work, a ticket, pull request, project, local tool, or anything else…" autofocus aria-describedby="composer-hint">{{ prompt or '' }}</textarea>
+      {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+      <div class="composer-row">
+        <span id="composer-hint">Local context first · multiple intents supported · AI only when useful</span>
+        <button class="button button-primary" type="submit">Run <span aria-hidden="true">↵</span></button>
+      </div>
+    </form>
+
+    <div class="examples" aria-label="Example requests">
+      {% for suggestion in suggestions %}<button type="button" data-example="{{ suggestion.prompt }}">{{ suggestion.label }}</button>{% endfor %}
+    </div>
+    <script type="application/json" id="suggestion-catalog">{{ suggestionCatalogJson | safe }}</script>
+
+    <div class="known-strip" aria-label="Known local context">
+      <a href="/knowledge/projects">Projects <strong>{{ counts.projects }}</strong></a>
+      <a href="/knowledge/tickets">Tickets <strong>{{ counts.tickets }}</strong></a>
+      <a href="/knowledge/people">People <strong>{{ counts.people }}</strong></a>
+      <a href="/history">Recent <strong>{{ counts.recent }}</strong></a>
+    </div>
+  </main>
+
+  <footer class="landing-footer">
+    <nav aria-label="Scout sections">
+      <a href="/knowledge">Knowledge</a>
+      <a href="/intents">Intents</a>
+      <a href="/tools">Tools</a>
+      <a href="/rules">Rules</a>
+      <a href="/mcp">MCP</a>
+      <a href="/history">History</a>
+      <a href="/settings">Settings</a>
+    </nav>
+    <div class="integration-status" aria-label="Integration status">
+      {% set integrationLabels = { jira: "Jira", github: "GitHub", openai: "OpenAI", mcp: "MCP" } %}
+      {% for name, available in integrations %}
+        <span><i class="status-dot {{ 'status-ok' if available else 'status-off' }}"></i>{{ integrationLabels[name] }}</span>
+      {% endfor %}
+    </div>
+  </footer>
+</div>
+{% endblock %}

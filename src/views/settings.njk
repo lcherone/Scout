@@ -1,0 +1,30 @@
+{% extends "shell.njk" %}
+{% block title %}Settings — Scout{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="settings">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Scout</a><span>›</span><span aria-current="page">Settings</span></nav>
+  <header class="page-title"><h1>Settings</h1><p>Application-owned defaults only. Jira, GitHub and OpenAI credentials remain private in <code>.env</code>.</p></header>
+  {% if saved %}<p class="notice notice-success">Settings saved.</p>{% endif %}
+  <div class="settings-grid">
+    <form class="panel" action="/settings" method="post">
+      <header class="panel-header"><h2>Content and freshness</h2><span>local</span></header>
+      <div class="panel-body editor-fields">
+        <label>Result density<select name="resultDensity"><option value="comfortable" {{ 'selected' if settings.resultDensity == 'comfortable' }}>Comfortable</option><option value="compact" {{ 'selected' if settings.resultDensity == 'compact' }}>Compact</option></select></label>
+        <label>Jira freshness (minutes)<input name="jiraFreshnessMinutes" type="number" min="0" max="10080" value="{{ settings.jiraFreshnessMinutes }}"><small>0 always refreshes. Ticket-detail reads may reuse newer local evidence.</small></label>
+        <label>GitHub freshness (minutes)<input name="githubFreshnessMinutes" type="number" min="0" max="10080" value="{{ settings.githubFreshnessMinutes }}"><small>Reserved for safe local-first PR detail reads; reviews still request fresh evidence.</small></label>
+        <label>AI summary threshold<input name="contextSummaryCharacterLimit" type="number" min="8000" max="200000" value="{{ settings.contextSummaryCharacterLimit }}"><small>Only applies after deterministic trimming. Source snapshots are never replaced.</small></label>
+        <label class="field-wide checkbox-row"><input class="checkbox" name="showDevelopmentDiagnostics" type="checkbox" {{ 'checked' if settings.showDevelopmentDiagnostics }}> Show development/mock diagnostics</label>
+      </div>
+      <div class="editor-actions"><button class="button button-primary" type="submit">Save settings</button></div>
+    </form>
+    <aside class="settings-aside">
+      <article class="panel"><header class="panel-header"><h2>Integrations</h2><span>read-only</span></header><div class="panel-body integration-list">{% set labels = { jira: 'Jira', github: 'GitHub', openai: 'OpenAI', mcp: 'MCP' } %}{% for key, available in integrations %}<div><i class="status-dot {{ 'status-ok' if available else 'status-off' }}"></i><strong>{{ labels[key] }}</strong><span>{{ 'available' if available else 'not configured' }}</span></div>{% endfor %}</div></article>
+      <article class="panel"><header class="panel-header"><h2>Appearance</h2><span>future</span></header><div class="panel-body"><p class="empty-state">Scout currently uses its fixed dark, token-based theme. No theme editor is enabled.</p></div></article>
+    </aside>
+  </div>
+  <div class="settings-grid settings-secondary">
+    <article class="panel"><header class="panel-header"><h2>Data and backup</h2><span>local files</span></header><div class="panel-body"><p class="empty-state">Export all local records as JSON or download a consistent SQLite backup.</p><div class="actions"><a class="button" href="/settings/export">Export JSON</a><a class="button" href="/settings/backup">Download backup</a></div><p class="field-help">Database: {{ databasePath }}</p></div></article>
+    <article class="panel"><header class="panel-header"><h2>Development and mocks</h2><span class="tag">{{ mode }}</span></header><div class="panel-body"><dl class="diagnostic-grid"><div><dt>Assistant</dt><dd>{{ assistant.id }}</dd></div><div><dt>Entities</dt><dd>{{ diagnostics.entities }}</dd></div><div><dt>Sources</dt><dd>{{ diagnostics.sources }}</dd></div><div><dt>Sessions</dt><dd>{{ diagnostics.sessions }}</dd></div><div><dt>Interactions</dt><dd>{{ diagnostics.interactions }}</dd></div></dl>{% if not settings.showDevelopmentDiagnostics %}<p class="field-help">Enable diagnostics above to keep this status visible by preference.</p>{% endif %}</div></article>
+  </div>
+</main>
+{% endblock %}

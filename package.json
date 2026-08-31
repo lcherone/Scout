@@ -1,0 +1,54 @@
+{
+  "name": "scout",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-only AI context router and development-work entrypoint",
+  "type": "module",
+  "bin": {
+    "scout": "dist/main.js"
+  },
+  "files": [
+    ".env.example",
+    "assets",
+    "dist",
+    "docs/MCP.md",
+    "src/public",
+    "src/views"
+  ],
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "dev:live": "tsx watch src/main.ts --live",
+    "test": "vitest run",
+    "test:ui": "npm run build && playwright test",
+    "build": "node --input-type=module --eval \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true });\" && tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "start": "node dist/main.js --live",
+    "start:fixture": "node dist/main.js",
+    "mcp": "node dist/main.js mcp --stdio",
+    "mcp:config": "node dist/main.js mcp config",
+    "mcp:doctor": "node dist/main.js mcp doctor",
+    "capture:jira": "node dist/capture-fixture.js jira",
+    "capture:github": "node dist/capture-fixture.js github"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "better-sqlite3": "^13.0.3",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "nunjucks": "^3.2.4",
+    "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.10.1",
+    "@types/nunjucks": "^3.2.6",
+    "tsx": "^4.23.1",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11"
+  }
+}

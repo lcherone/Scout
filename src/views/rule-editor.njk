@@ -1,0 +1,32 @@
+{% extends "shell.njk" %}
+{% block title %}{{ rule.name }} — Scout{% endblock %}
+{% block back %}<a class="back-link" href="/rules">← Rules</a>{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="rule-editor">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Scout</a><span>›</span><a href="/rules">Rules</a><span>›</span><span>{{ rule.name }}</span></nav>
+  <div class="page-title"><h1>{{ rule.name }}</h1><p>Rules are readable Markdown files with constrained frontmatter and deterministic scope matching.</p></div>
+  {% if saved %}<p class="notice notice-success">Rule saved.</p>{% endif %}{% if error %}<p class="notice notice-error">{{ error }}</p>{% endif %}
+  <div class="editor-layout">
+    <form class="panel editor-form" action="/rules/save" method="post" data-configuration-form data-kind="rule">
+      <header class="panel-header"><h2>Rule definition</h2><div class="mode-tabs"><button type="button" class="active" data-mode="simple">Simple</button><button type="button" data-mode="advanced">Raw Markdown</button></div></header>
+      <input type="hidden" name="mode" value="simple" data-mode-input>
+      <div class="panel-body editor-fields" data-mode-panel="simple">
+        <label>ID<input name="id" value="{{ rule.id }}" required pattern="[a-z][a-z0-9-]*"></label><label>Name<input name="name" value="{{ rule.name }}" required></label>
+        <label>Scope<select name="scope">{% for scope in ['global','intent','project','repository','person','tool'] %}<option value="{{ scope }}" {{ 'selected' if scope == rule.scope else '' }}>{{ scope }}</option>{% endfor %}</select></label>
+        <label>Priority<input type="number" min="-100" max="100" name="priority" value="{{ rule.priority }}"></label>
+        <label class="field-wide">Targets <small>Exact IDs/names, one per line. Global rules need none.</small><textarea name="targets">{{ rule.targets | join('\n') }}</textarea></label>
+        <label class="field-wide">Rule Markdown<textarea name="body" required>{{ rule.body }}</textarea></label>
+        <label>Enabled<input class="checkbox" type="checkbox" name="enabled" {{ 'checked' if rule.enabled else '' }}></label>
+      </div>
+      <div class="panel-body editor-fields" data-mode-panel="advanced" hidden><label class="field-wide">Markdown and frontmatter<textarea class="code-editor" name="raw">{{ raw }}</textarea></label></div>
+      <footer class="editor-actions"><button class="button" type="button" data-config-action="validate">Validate</button><button class="button" type="button" data-config-action="test">Test rule</button><button class="button button-primary" type="submit">Save rule</button></footer>
+    </form>
+    <aside class="editor-aside">
+      <article class="panel"><header class="panel-header"><h2>Match preview</h2></header><div class="panel-body test-context"><label>Intent IDs<input name="testIntents" form="rule-test-helper" value="code_review"></label><label>Project IDs<input name="testProjects" form="rule-test-helper" value="atlas-demo"></label><label>Repositories<input name="testRepositories" form="rule-test-helper" value="example-org/sample-storefront"></label><label>People<input name="testPeople" form="rule-test-helper"></label><label>Tools<input name="testTools" form="rule-test-helper" value="stoker"></label><div class="preview-box" data-config-result>Validate or test to see matching and injected text. Nothing is saved.</div></div></article>
+      <article class="panel"><header class="panel-header"><h2>Configuration assistant</h2><span class="tag">{{ assistant.id }}</span></header><div class="panel-body"><p class="empty-state">Describe a rule. A disabled draft is returned for review; it is never saved automatically.</p><label>Request<textarea data-assistant-request {{ 'disabled' if not assistant.available else '' }}></textarea></label><button class="button" type="button" data-assistant-action="/assistant/rules" {{ 'disabled' if not assistant.available else '' }}>Create draft</button>{% if not assistant.available %}<p class="field-help">Unavailable in this mode. Manual editing remains available.</p>{% endif %}</div></article>
+    </aside>
+  </div>
+  <form id="rule-test-helper" hidden></form>
+  {% if rule.filename %}<form class="danger-zone" action="/rules/{{ rule.id }}/delete" method="post"><button class="button" type="submit">Delete rule</button></form>{% endif %}
+</main>
+{% endblock %}

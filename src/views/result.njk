@@ -1,0 +1,78 @@
+{% extends "shell.njk" %}
+{% block title %}Result — Scout{% endblock %}
+{% block back %}<a class="back-link" href="/?restore=1">← Back to prompt</a>{% endblock %}
+{% block content %}
+<main class="page result-page" data-page="result">
+  <section class="result-main">
+    <article class="panel request-panel">
+      <div class="route-line"><span class="tag tag-success"><i></i>{{ result.routingMode }} {{ result.executionMode }} plan</span><span class="tag">{{ result.plan | length }} intent{{ '' if result.plan | length == 1 else 's' }}</span></div>
+      <h1>{{ result.prompt }}</h1>
+      <p>Resolved locally with explicit symbols, ordered operations and shared context requirements.</p>
+    </article>
+
+    {% if result.conversation | length > 1 %}
+    <article class="panel conversation-panel">
+      <header class="panel-header"><h2>Conversation branch</h2><span>{{ result.conversation | length }} steps</span></header>
+      <div class="panel-body"><ol class="conversation-tree">{% for item in result.conversation %}<li class="{{ 'current' if item.current else '' }}"><span>{{ loop.index }}</span><div><strong>{{ 'Current follow-up' if item.current else 'Earlier request' }}</strong><p>{{ item.question }}</p></div></li>{% endfor %}</ol></div>
+    </article>
+    {% endif %}
+
+    <article class="panel">
+      <header class="panel-header"><h2>Resolved plan</h2><span>{{ result.plan | length }} ordered operation{{ '' if result.plan | length == 1 else 's' }}</span></header>
+      <div class="panel-body">
+        {% for step in result.plan %}
+          <div class="plan-row"><span class="plan-index">{{ loop.index }}</span><div><strong>{{ step.id | replace('_', ' ') }}</strong><p>{{ step.description }}</p><p>Matched: {{ step.reason }}{% if step.dependsOn | length %} · after {{ step.dependsOn | join(', ') }}{% endif %}</p></div><span class="tag tag-intent">{{ (step.confidence * 100) | round }}%</span></div>
+        {% endfor %}
+      </div>
+    </article>
+
+    {% if result.knowledgeProposal %}
+    <article class="panel knowledge-confirmation">
+      <header class="panel-header"><h2>Confirm before remembering</h2><span class="tag tag-intent">pending</span></header>
+      <div class="panel-body"><p>{{ result.knowledgeProposal.summary }}</p><p class="memory-detail">This is a proposed manual knowledge change. Nothing has been added yet.</p><div class="actions"><form action="/knowledge/proposals/{{ result.knowledgeProposal.id }}/accept" method="post"><button class="button button-primary" type="submit">Confirm and remember</button></form><form action="/knowledge/proposals/{{ result.knowledgeProposal.id }}/reject" method="post"><button class="button" type="submit">Do not remember</button></form></div></div>
+    </article>
+    {% endif %}
+
+    <article class="panel">
+      <header class="panel-header"><h2>Resolved context</h2><span class="tag tag-success">{{ result.entities | length }} entities</span></header>
+      <div class="panel-body">{% if result.entities | length %}<ul class="fact-list">{% for entity in result.entities %}<li><strong>{{ entity.name }}</strong><br><span>{{ entity.kind | replace('_', ' ') }} · {{ entity.detail }}</span></li>{% endfor %}</ul>{% else %}<p class="empty-state">No work entities matched this request.</p>{% endif %}</div>
+    </article>
+
+    <article class="panel">
+      <header class="panel-header"><h2>{{ result.outputTitle }}</h2><span class="tag tag-success">ready</span></header>
+      <div class="panel-body">
+        <pre class="output" data-copy-source>{{ result.output }}</pre>
+        <div class="actions"><button class="button" type="button" data-copy>Copy</button></div>
+      </div>
+    </article>
+
+    <article class="panel">
+      <div class="panel-body">
+        <div class="eyebrow follow-up-title">Continue this request</div>
+        <form class="follow-up" action="/query" method="post">
+          <input type="hidden" name="sessionId" value="{{ result.sessionId }}">
+          <input type="hidden" name="parentInteractionId" value="{{ result.interactionId }}">
+          <label class="sr-only" for="follow-up">Follow-up request</label>
+          <textarea id="follow-up" name="prompt" placeholder="Ask a follow-up. This branch keeps all earlier questions and their resolved context."></textarea>
+          <button class="button button-primary" type="submit">Continue</button>
+        </form>
+      </div>
+    </article>
+  </section>
+
+  <aside class="result-aside">
+    <article class="panel"><header class="panel-header"><h2>Source reads</h2><span>{{ result.sources | length }}</span></header><div class="panel-body">{% if result.sources | length %}<ul class="source-list">{% for source in result.sources %}<li><span class="source-state source-{{ source.status }}">{{ source.status }}</span><strong>{{ source.provider }}</strong><p>{{ source.message }}{% if source.fetchedAt %}<br><small>{{ source.fetchedAt }}</small>{% endif %}</p></li>{% endfor %}</ul>{% else %}<p class="empty-state">No external source reads required.</p>{% endif %}</div></article>
+    <article class="panel memory-panel">
+      <header class="panel-header"><h2>Memory</h2><span class="tag">SQLite</span></header>
+      <div class="panel-body">
+        <div class="memory-metric"><span>Durable entities</span><strong>{{ result.memoryAvailable }}</strong></div>
+        <p class="memory-detail">{{ result.memoryResolved }} resolved · {{ result.memoryUpdates }} updated for this request.</p>
+        <p class="memory-detail">Source evidence, relationships and this interaction are retained locally.</p>
+      </div>
+    </article>
+    <article class="panel"><header class="panel-header"><h2>Relevant knowledge</h2></header><div class="panel-body">{% if result.knowledge | length %}<ul class="knowledge-list">{% for item in result.knowledge %}<li><a href="/knowledge/entity/{{ item.id }}"><strong>{{ item.title }}</strong><span>{{ item.summary }}</span><i aria-hidden="true">→</i></a></li>{% endfor %}</ul>{% else %}<p class="empty-state">No local knowledge matched.</p>{% endif %}</div></article>
+    <article class="panel"><header class="panel-header"><h2>Rules applied</h2><span>{{ result.rules | length }}</span></header><div class="panel-body">{% if result.rules | length %}<ul class="rule-list">{% for rule in result.rules %}<li><strong>{{ rule.name }}</strong><span>{{ rule.scope }} · priority {{ rule.priority }}</span><p>{{ rule.body }}</p></li>{% endfor %}</ul>{% else %}<p class="empty-state">No rules matched.</p>{% endif %}</div></article>
+    <article class="panel"><header class="panel-header"><h2>Context trace</h2><span>{{ result.trace | length }}</span></header><div class="panel-body"><details><summary>Inspect compilation order</summary><ol class="trace-list">{% for item in result.trace %}<li><span>{{ item.label }}</span>{{ item.value }}</li>{% endfor %}</ol></details></div></article>
+  </aside>
+</main>
+{% endblock %}

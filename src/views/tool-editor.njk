@@ -1,0 +1,38 @@
+{% extends "shell.njk" %}
+{% block title %}{{ tool.name }} — Scout{% endblock %}
+{% block back %}<a class="back-link" href="/tools">← Tools</a>{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="tool-editor">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Scout</a><span>›</span><a href="/tools">Tools</a><span>›</span><span>{{ tool.name }}</span></nav>
+  <div class="page-title"><h1>{{ tool.name }}</h1><p>Every action has a typed target pattern, explicit argument array, safety mode, timeout and output limit.</p></div>
+  {% if saved %}<p class="notice notice-success">Tool saved disabled. Run its mock contract before enabling it.</p>{% endif %}{% if error %}<p class="notice notice-error">{{ error }}</p>{% endif %}
+  <div class="editor-layout">
+    <form class="panel editor-form" action="/tools/save" method="post" data-configuration-form data-kind="tool" data-initial-mode="{{ 'advanced' if actionNames | length > 1 else 'simple' }}">
+      <header class="panel-header"><h2>Tool definition</h2><div class="mode-tabs"><button type="button" class="active" data-mode="simple">Simple</button><button type="button" data-mode="advanced">Advanced JSON</button></div></header>
+      <input type="hidden" name="mode" value="simple" data-mode-input><input type="hidden" name="source" value="manual" data-source-input>
+      <div class="panel-body editor-fields" data-mode-panel="simple">
+        <label>ID<input name="id" value="{{ tool.id }}" required pattern="[a-z][a-z0-9_\-]*"></label><label>Name<input name="name" value="{{ tool.name }}" required></label>
+        <label class="field-wide">Description<textarea name="description" required>{{ tool.description }}</textarea></label>
+        <label>Kind<select name="type"><option value="adapter" {{ 'selected' if tool.type == 'adapter' }}>Adapter</option><option value="http" {{ 'selected' if tool.type == 'http' }}>HTTP</option><option value="cli" {{ 'selected' if tool.type == 'cli' }}>CLI</option></select></label>
+        <label>Adapter<input name="adapter" value="{{ tool.adapter or '' }}" placeholder="stoker, git, webpage"></label><label>Executable <small>Name only; no path or shell syntax</small><input name="command" value="{{ tool.command or '' }}"></label>
+        <label>Timeout (ms)<input type="number" name="timeoutMs" min="250" max="120000" value="{{ tool.timeoutMs }}"></label><label>Max output bytes<input type="number" name="maxOutputBytes" min="1024" max="2000000" value="{{ tool.maxOutputBytes }}"></label>
+        <label class="field-wide">Aliases <small>One per line</small><textarea name="aliases">{{ tool.aliases | join('\n') }}</textarea></label><label class="field-wide">Prompt triggers <small>One per line</small><textarea name="triggers">{{ tool.triggers | join('\n') }}</textarea></label>
+        <label>Action name<input name="actionName" value="{{ primaryActionName }}" required pattern="[a-z][a-z0-9_\-]*"></label><label>Safety mode<select name="actionMode"><option value="read" {{ 'selected' if primaryAction.mode == 'read' }}>Read</option><option value="write" {{ 'selected' if primaryAction.mode == 'write' }}>Write</option><option value="dangerous" {{ 'selected' if primaryAction.mode == 'dangerous' }}>Dangerous</option></select></label><label>Input type<select name="inputType">{% for type in ['string','slug','path','url'] %}<option value="{{ type }}" {{ 'selected' if primaryAction.inputType == type }}>{{ type }}</option>{% endfor %}</select></label>
+        <label class="field-wide">Arguments <small>One argument per line. Use {target} where the validated input belongs; arguments are never passed through a shell.</small><textarea name="actionArgs">{{ primaryAction.args | join('\n') }}</textarea></label>
+        <label class="field-wide">Target validation pattern <small>Regular expression applied to the requested target before execution.</small><input name="targetPattern" value="{{ primaryAction.targetPattern }}" required></label>
+        <label>Allow private network <input class="checkbox" type="checkbox" name="allowPrivateNetwork" {{ 'checked' if tool.allowPrivateNetwork }}></label><label>Enabled <input class="checkbox" type="checkbox" name="enabled" {{ 'checked' if tool.enabled }}></label>
+      </div>
+      <div class="panel-body editor-fields" data-mode-panel="advanced" hidden><label class="field-wide">Tool JSON<textarea class="code-editor" name="raw">{{ raw }}</textarea></label></div>
+      <footer class="editor-actions"><button class="button" type="button" data-config-action="validate">Validate</button><button class="button" type="button" data-config-action="test">Mock test</button><button class="button button-primary" type="submit">Save tool</button></footer>
+    </form>
+    <aside class="editor-aside">
+      <article class="panel"><header class="panel-header"><h2>Safety state</h2><span class="tag {{ 'tag-success' if tool.supported and tool.tested }}">{% if tool.supported and tool.tested %}ready{% elif tool.supported %}test required{% else %}adapter required{% endif %}</span></header><div class="panel-body"><p class="empty-state">New and changed tools save disabled. A successful mock test records the exact current contract; changing it invalidates that test.</p>{% if tool.testedAt %}<p class="field-help">Last tested {{ tool.testedAt }}</p>{% endif %}</div></article>
+      <article class="panel"><header class="panel-header"><h2>Mock test</h2></header><div class="panel-body"><label>Action<select name="testAction" form="tool-test-helper">{% for action in actionNames %}<option value="{{ action }}">{{ action }}</option>{% endfor %}</select></label><label>Example target<input name="testTarget" form="tool-test-helper" value="{{ exampleTarget }}"></label><div class="preview-box" data-config-result>Validate or mock-test to inspect the exact executable/adapter and arguments. Nothing executes during a mock test.</div></div></article>
+      <article class="panel"><header class="panel-header"><h2>Configuration assistant</h2><span class="tag">{{ assistant.id }}</span></header><div class="panel-body"><p class="empty-state">Describe a capability. Scout returns a disabled adapter-backed draft for review.</p><label>Request<textarea data-assistant-request {{ 'disabled' if not assistant.available }}></textarea></label><button class="button" type="button" data-assistant-action="/assistant/tools" {{ 'disabled' if not assistant.available }}>Create draft</button>{% if not assistant.available %}<p class="field-help">Unavailable in this mode. Manual editing remains available.</p>{% endif %}</div></article>
+    </aside>
+  </div>
+  {% if actionNames | length > 1 %}<article class="panel tool-action-panel"><header class="panel-header"><h2>Available actions</h2><span>{{ actionNames | length }}</span></header><div class="panel-body"><dl class="tool-action-catalog">{% for name, action in tool.actions %}<div><dt>{{ name | replace('_', ' ') }} <span class="provenance">{{ action.mode }}</span></dt><dd>{{ action.description or 'Configured tool action.' }}{% if action.exampleTarget %}<small>Example: {{ action.exampleTarget }}</small>{% endif %}</dd></div>{% endfor %}</dl></div></article>{% endif %}
+  <form id="tool-test-helper" hidden></form>
+  {% if tool.source == 'manual' or tool.overridden %}<form class="danger-zone" action="/tools/{{ tool.id }}/delete" method="post"><button class="button" type="submit">{{ 'Reset built-in override' if tool.overridden else 'Delete tool' }}</button></form>{% endif %}
+</main>
+{% endblock %}

@@ -1,0 +1,56 @@
+{% extends "shell.njk" %}
+{% block title %}MCP — Scout{% endblock %}
+{% block content %}
+<main class="page narrow" data-page="mcp">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Scout</a><span>/</span><span aria-current="page">MCP</span></nav>
+  <header class="page-title"><span class="eyebrow">Local context interface</span><h1>MCP</h1><p>Connect Codex to narrowly scoped Scout context and write durable discoveries back without exposing unrelated Knowledge.</p></header>
+
+  <section class="mcp-stats" aria-label="MCP status">
+    <article><span>Status</span><strong class="mcp-ready"><i></i>{{ "Ready" if doctor.ok else "Unavailable" }}</strong></article>
+    <article><span>Tools exposed</span><strong>{{ toolCount }}</strong></article>
+    <article><span>Write tools</span><strong>{{ writeToolCount }}</strong></article>
+    <article><span>Transport</span><strong>stdio</strong></article>
+  </section>
+
+  <div class="detail-grid mcp-layout">
+    <div class="result-main">
+      <section class="panel">
+        <header class="panel-header"><h2>Client setup</h2><span class="tag tag-success">local stdio</span></header>
+        <div class="panel-body">
+          <p class="mcp-copy">Run <code>npm run build</code>, then add this generated block to <code>~/.codex/config.toml</code>. It contains no credentials.</p>
+          <pre class="mcp-code" id="mcp-config">{{ setup.codexToml }}</pre>
+          <div class="actions"><button class="button" type="button" data-copy-target="#mcp-config">Copy setup</button><a class="button" href="/mcp/doctor">Test connection</a><a class="button" href="/docs/mcp">View setup docs</a></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <header class="panel-header"><h2>Codex context lifecycle</h2><span>works when the web UI is bypassed</span></header>
+        <div class="panel-body mcp-lifecycle">
+          <div><strong>Before work</strong><code>context.build</code><span>retrieve</span></div>
+          <div><strong>Missing context</strong><code>context.resolve</code><span>recover</span></div>
+          <div><strong>New discovery</strong><code>memory.add_fact / memory.link</code><span>remember privately</span></div>
+          <div><strong>Config change</strong><code>intents / tools / rules</code><span>validate</span></div>
+          <div><strong>Finish work</strong><code>interactions.record</code><span>write back</span></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <header class="panel-header"><h2>Minimal repository instruction</h2><span>AGENTS.md</span></header>
+        <div class="panel-body"><pre class="mcp-code" id="mcp-agents">Use Scout MCP for task/project context.
+
+At the start of substantial work, call context.build with the user's task and current working directory.
+
+If relevant context appears missing, search/resolve it through Scout rather than silently assuming it does not exist.
+
+Write back durable project knowledge and useful relationships when they are discovered.</pre><div class="actions"><button class="button" type="button" data-copy-target="#mcp-agents">Copy instruction</button></div></div>
+      </section>
+    </div>
+
+    <aside class="result-aside mcp-aside">
+      <section class="panel"><header class="panel-header"><h2>Capabilities</h2></header><div class="panel-body"><ul class="fact-list"><li><strong>Context</strong><br>Build and trace exact task context.</li><li><strong>Memory</strong><br>Private agent facts, entities and links.</li><li><strong>Configuration</strong><br>Validated intents, rules and tools CRUD.</li><li><strong>Tools</strong><br>Mock-test and policy-controlled execution.</li></ul></div></section>
+      <section class="panel"><header class="panel-header"><h2>Exposure boundary</h2></header><div class="panel-body"><p class="mcp-safety">Every Knowledge item begins private. Identity, aliases, facts and relationships are exposed separately in Scout. Reads require one exact entity reference, and MCP clients cannot change exposure.</p></div></section>
+      <section class="panel"><header class="panel-header"><h2>Doctor</h2><span>{{ doctor.checks | selectattr('ok') | list | length }}/{{ doctor.checks | length }}</span></header><div class="panel-body"><ul class="mcp-checks">{% for check in doctor.checks %}<li><i class="{{ 'ok' if check.ok }}"></i><div><strong>{{ check.name }}</strong><span>{{ check.detail }}</span></div></li>{% endfor %}</ul></div></section>
+    </aside>
+  </div>
+</main>
+{% endblock %}
