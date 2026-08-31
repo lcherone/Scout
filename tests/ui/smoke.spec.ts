@@ -72,11 +72,17 @@ test("History drills into a conversation tree and Settings manages only local pr
   await page.goto("/history");
   await expect(page.locator('[data-page="history"]')).toBeVisible();
   await expect(page.getByText("Show details about DEMO-1042", { exact: true }).first()).toBeVisible();
+  const sessionTime = page.locator(".history-row time").first();
+  await expect(sessionTime).toHaveText(/Today at \d{2}:\d{2}/);
+  await expect(sessionTime).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
+  await expect(sessionTime).toHaveAttribute("title", /\d{1,2} \w+ \d{4} at \d{2}:\d{2}/);
   await page.locator(".history-row").filter({ hasText: "Show details about DEMO-1042" }).first().click();
   await expect(page.locator('[data-page="history-session"]')).toBeVisible();
   await expect(page.locator(".history-branch-row")).toContainText(["Show details about DEMO-1042", "Create a branch name"]);
+  await expect(page.locator(".history-branch-row time")).toHaveText([/Today at \d{2}:\d{2}/, /Today at \d{2}:\d{2}/]);
   await page.locator(".history-branch-row").filter({ hasText: "Create a branch name" }).click();
   await expect(page.locator('[data-page="history-interaction"]')).toBeVisible();
+  await expect(page.locator(".page-title time")).toHaveText(/Today at \d{2}:\d{2}/);
   await expect(page.locator(".history-output")).toContainText("DEMO-1042-atlas-cache-catalog-lookups");
 
   const storedResultBox = await page.locator(".history-output").boundingBox();
@@ -199,15 +205,28 @@ test("stated knowledge requires confirmation and remains fully editable", async 
   await page.getByRole("link", { name: "Edit knowledge" }).click();
   await expect(page.locator('[data-page="knowledge-editor"]')).toBeVisible();
   await expectFactEditorContained();
+  const headerActions = page.locator(".knowledge-editor-header-actions");
+  await expect(headerActions.getByRole("link", { name: "View", exact: true })).toBeVisible();
+  await expect(headerActions.getByRole("link", { name: "Cancel", exact: true })).toBeHidden();
+  await expect(headerActions.getByRole("button", { name: "Save", exact: true })).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   const entityExposure = page.getByLabel("Expose this record identity to MCP");
+  await expect(page.getByLabel("Canonical key")).toHaveValue("project:atlas-demo");
+  await expect(page.getByLabel("Canonical key")).toHaveAttribute("readonly", "");
   await expect(entityExposure).not.toBeChecked();
   await entityExposure.check();
-  await page.getByRole("button", { name: "Save record" }).click();
+  await expect(headerActions.getByRole("link", { name: "View", exact: true })).toBeHidden();
+  await expect(headerActions.getByRole("link", { name: "Cancel", exact: true })).toBeVisible();
+  await headerActions.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("MCP exposed", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Edit knowledge" }).click();
+  await page.getByLabel("Display title").fill("Unsaved project title");
+  await page.getByRole("link", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Atlas Demo Store" })).toBeVisible();
+  await page.getByRole("link", { name: "Edit knowledge" }).click();
+  await expect(page.getByLabel("Display title")).toHaveValue("");
 
   await page.getByLabel("New fact category").fill("delivery owner");
   await page.getByLabel("New fact value").fill("Platform team");
@@ -219,6 +238,7 @@ test("stated knowledge requires confirmation and remains fully editable", async 
   await page.locator(".back-link").click();
   await expect(page.locator("dd").filter({ hasText: "Platform team" })).toBeVisible();
   await expect(page.locator("dd").filter({ hasText: "Platform team" }).getByText("MCP", { exact: true })).toBeVisible();
+
 });
 
 test("empty collection panels keep a consistent content inset", async ({ page }) => {
@@ -353,9 +373,23 @@ test("Stoker uses the explicit site handle and presents a compact deployment lis
 test("composer suggestions fill and adapt without navigation or submission", async ({ page }) => {
   await page.goto("/");
   const request = page.getByRole("textbox", { name: "Request", exact: true });
+  const runButton = page.getByRole("button", { name: /Run/ });
+  await expect(runButton).toHaveCSS("background-color", "rgb(76, 157, 255)");
+  await expect(runButton).toHaveCSS("color", "rgb(6, 20, 37)");
+  const runButtonBeforeHover = await runButton.boundingBox();
+  await runButton.hover();
+  await expect(runButton).toHaveCSS("background-color", "rgb(105, 173, 255)");
+  expect(await runButton.boundingBox()).toEqual(runButtonBeforeHover);
+  await request.focus();
+  await page.keyboard.press("Tab");
+  await expect(runButton).toBeFocused();
+  await expect(runButton).toHaveCSS("outline-color", "rgb(76, 157, 255)");
   const initialUrl = page.url();
   const firstSuggestion = page.locator(".examples button").first();
   await expect(firstSuggestion).toBeVisible();
+  await firstSuggestion.hover();
+  await expect(firstSuggestion).toHaveCSS("border-color", "rgb(49, 93, 145)");
+  await expect(firstSuggestion).toHaveCSS("background-color", "rgb(21, 34, 56)");
   await firstSuggestion.click();
   await expect(request).not.toHaveValue("");
   await expect(page).toHaveURL(initialUrl);
@@ -371,6 +405,11 @@ test("composer suggestions fill and adapt without navigation or submission", asy
   await request.fill("https://github.com/D3R/soho-home/pull/3433/files");
   await page.getByRole("button", { name: /Review a PR:/ }).click();
   await expect(request).toHaveValue("Do a full code review of https://github.com/D3R/soho-home/pull/3433");
+
+  await request.fill("quartz velvet zephyr amber cobalt indigo silver");
+  await expect(page.locator(".examples button small")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Review a PR:/ })).toHaveCount(0);
+  await expect(page.locator(".examples button")).toHaveCount(6);
 
   await request.fill("atlas-demo");
   const stokerSuggestion = page.getByRole("button", { name: /Use Stoker:/ });
@@ -434,7 +473,13 @@ test("Knowledge drills from project to ticket with breadcrumbs and exposes perso
 
   await page.getByRole("link", { name: /Projects/ }).click();
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
-  await page.getByRole("link", { name: "View", exact: true }).click();
+  const projectRow = page.getByRole("listitem").filter({ hasText: "Atlas Demo Store" });
+  await expect(projectRow.getByRole("link", { name: "Atlas Demo Store", exact: true })).toHaveAttribute("href", /\/knowledge\/projects\/[a-f0-9-]+$/);
+  await expect(projectRow.getByRole("link", { name: "Edit", exact: true })).toHaveAttribute("href", /\/knowledge\/projects\/[a-f0-9-]+\/edit$/);
+  await projectRow.getByRole("link", { name: "Edit", exact: true }).click();
+  await expect(page.locator('[data-page="knowledge-editor"]')).toBeVisible();
+  await page.goto("/knowledge/projects");
+  await page.getByRole("listitem").filter({ hasText: "Atlas Demo Store" }).getByRole("link", { name: "Atlas Demo Store", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Atlas Demo Store" })).toBeVisible();
   await page.getByRole("link", { name: /DEMO-1042/ }).click();
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
@@ -448,7 +493,7 @@ test("Knowledge drills from project to ticket with breadcrumbs and exposes perso
 
   await page.goto("/knowledge/people");
   const requesterRow = page.getByRole("listitem").filter({ hasText: "Reporter One" });
-  await requesterRow.getByRole("link", { name: "View" }).click();
+  await requesterRow.getByRole("link", { name: "Reporter One", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Reporter One" })).toBeVisible();
   await expect(page.getByText(/reported by/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sources" })).toBeVisible();
@@ -465,7 +510,7 @@ test("known facts render safe Markdown structure instead of a plain text wall", 
   await page.getByRole("textbox", { name: "Request", exact: true }).fill("Show details about DEMO-1042");
   await page.getByRole("button", { name: /Run/ }).click();
   await page.goto("/knowledge/tickets");
-  await page.getByRole("listitem").filter({ hasText: "DEMO-1042" }).getByRole("link", { name: "View" }).click();
+  await page.getByRole("listitem").filter({ hasText: "DEMO-1042" }).getByRole("link", { name: /DEMO-1042/ }).click();
   await page.getByRole("link", { name: "Edit knowledge" }).click();
   const addFact = page.locator(".knowledge-add-fact");
   await addFact.getByLabel("New fact category").fill("change summary");
@@ -491,13 +536,20 @@ test("person records can link Jira and GitHub identities and navigate in both di
   page.on("console", (message) => { if (message.type() === "error") browserErrors.push(message.text()); });
   page.on("pageerror", (error) => browserErrors.push(error.message));
   const suffix = Date.now().toString(36);
-  const jiraKey = `person:jira:demo-person-${suffix}`;
-  const githubKey = `person:github:demo-person-${suffix}`;
+  const jiraKey = `person:demo-person-jira-${suffix}`;
+  const githubKey = `person:demo-person-github-${suffix}`;
 
   const createPerson = async (canonicalKey: string, name: string, provider: string) => {
     await page.goto("/knowledge/new?kind=person");
-    await page.getByLabel("Canonical key").fill(canonicalKey);
     await page.getByLabel("Name", { exact: true }).fill(name);
+    await expect(page.getByLabel("Canonical key")).toHaveValue(canonicalKey);
+    await expect(page.getByLabel("Canonical key")).toHaveAttribute("readonly", "");
+    if (provider === "jira") {
+      await page.locator('select[name="kind"]').selectOption("project");
+      await expect(page.getByLabel("Canonical key")).toHaveValue(canonicalKey.replace(/^person:/, "project:"));
+      await page.locator('select[name="kind"]').selectOption("person");
+      await expect(page.getByLabel("Canonical key")).toHaveValue(canonicalKey);
+    }
     await page.getByLabel("Display title").fill("Demo Person");
     await page.getByLabel("Structured data (JSON)").fill(JSON.stringify({ provider }));
     await page.getByRole("button", { name: "Save record" }).click();
@@ -545,7 +597,7 @@ test("ticket enrichment shows Jira discussion and linked GitHub PR feedback as e
   await expect(output).toContainText("PR conversation (2)");
 
   await page.goto("/knowledge/tickets");
-  await page.getByRole("listitem").filter({ hasText: "DEMO-1043" }).getByRole("link", { name: "View" }).click();
+  await page.getByRole("listitem").filter({ hasText: "DEMO-1043" }).getByRole("link", { name: /DEMO-1043/ }).click();
   await expect(page.getByRole("heading", { name: "Discussion & feedback" })).toBeVisible();
   await expect(page.locator(".feedback-list")).toContainText("Please keep the sample package changes linked to this demo ticket.");
   await page.getByRole("link", { name: /example-org\/atlas-demo-store#203/ }).click();

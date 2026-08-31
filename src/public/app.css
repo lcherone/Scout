@@ -13,6 +13,9 @@
   --cyan: #35d9ff;
   --teal: #25e0b2;
   --blue: #4c9dff;
+  --blue-hover: #69adff;
+  --blue-soft: #152238;
+  --blue-border: #315d91;
   --violet: #7e46ff;
   --success: #69ddb1;
   --success-soft: #10251d;
@@ -33,13 +36,15 @@ a { color: inherit; text-decoration: none; }
 :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.button { min-height: 38px; padding: 0 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 650; cursor: pointer; }
-.button:hover { border-color: var(--border-strong); background: var(--surface-3); }
-.button-primary { border-color: transparent; background: var(--text); color: #11141b; }
-.button-primary:hover { border-color: transparent; background: #dfe4ef; }
-.button-danger { border-color: #63323a; color: #ff9ba8; }
-.button-danger:hover { border-color: #84414b; background: #251116; }
-.button:disabled { cursor: not-allowed; opacity: .45; }
+.button { min-height: 38px; padding: 0 14px; border: 1px solid #2b384b; border-radius: 10px; background: #121a26; color: #dcecff; box-shadow: inset 0 1px rgb(255 255 255 / 4%); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 650; cursor: pointer; transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease; }
+.button:hover { border-color: var(--blue-border); background: var(--blue-soft); color: #fff; box-shadow: inset 0 1px rgb(255 255 255 / 5%), 0 7px 18px rgb(0 0 0 / 18%); }
+.button:active { box-shadow: inset 0 1px 2px rgb(0 0 0 / 20%); }
+.button:focus-visible { outline-color: var(--blue); box-shadow: 0 0 0 3px rgb(76 157 255 / 20%); }
+.button-primary { border-color: #73b5ff; background: var(--blue); color: #061425; box-shadow: inset 0 1px rgb(255 255 255 / 25%), 0 8px 22px rgb(76 157 255 / 24%); }
+.button-primary:hover { border-color: #8ec4ff; background: var(--blue-hover); color: #061425; box-shadow: inset 0 1px rgb(255 255 255 / 30%), 0 10px 26px rgb(76 157 255 / 32%); }
+.button-danger { border-color: #63323a; background: #1b1218; color: #ff9ba8; box-shadow: none; }
+.button-danger:hover { border-color: #84414b; background: #251116; color: #ffb2bb; box-shadow: 0 7px 18px rgb(0 0 0 / 18%); }
+.button:disabled, .button:disabled:hover { cursor: not-allowed; opacity: .45; box-shadow: none; }
 .eyebrow { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .14em; }
 
 .site-frame { min-height: 100vh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
@@ -53,10 +58,11 @@ a { color: inherit; text-decoration: none; }
 .composer-row { padding: 4px 4px 2px 8px; display: flex; align-items: center; justify-content: space-between; gap: 18px; color: var(--muted-2); font-size: 11px; }
 .form-error { margin: 0 8px 8px; color: var(--danger); font-size: 12px; }
 .examples { margin-top: 14px; display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
-.examples button { min-height: 32px; padding: 6px 9px; border: 1px solid transparent; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+.examples button { min-height: 32px; padding: 6px 9px; border: 1px solid transparent; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; background: rgb(76 157 255 / 4%); color: var(--muted); font-size: 12px; cursor: pointer; transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease; }
 .examples button span { color: inherit; }
 .examples button small { max-width: 190px; overflow: hidden; color: var(--muted-2); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.examples button:hover { border-color: var(--border); background: var(--surface); color: var(--text); }
+.examples button:hover { border-color: var(--blue-border); background: var(--blue-soft); color: #dcecff; }
+.examples button:focus-visible { outline-color: var(--blue); background: var(--blue-soft); color: #dcecff; }
 .known-strip { width: min(800px, 100%); margin-top: 30px; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 12px; }
 .known-strip a { padding: 5px 7px; border-radius: 8px; }
 .known-strip a:hover { background: var(--surface); color: var(--text); }
@@ -195,7 +201,8 @@ a { color: inherit; text-decoration: none; }
 .entity-table article { min-height: 64px; padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .entity-table article:last-child { border-bottom: 0; }
 .entity-table article > div:first-child { min-width: 0; display: grid; }
-.entity-table strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entity-title { overflow: hidden; color: var(--text); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.entity-title:hover { color: var(--blue-hover); }
 .entity-table article > div:first-child span, .entity-meta { color: var(--muted); font-size: 10px; }
 .entity-meta { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 .entity-table > .empty-state { min-height: 64px; margin: 0; padding: 18px 16px; display: flex; align-items: center; }
@@ -261,6 +268,7 @@ a { color: inherit; text-decoration: none; }
 .follow-up { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .follow-up textarea { width: 100%; min-height: 58px; padding: 10px; border: 1px solid var(--border); border-radius: 11px; outline: 0; resize: vertical; background: #0c0f15; color: var(--text); }
 .management-heading { display: flex; align-items: start; justify-content: space-between; gap: 20px; }
+.knowledge-editor-header-actions, .knowledge-editor-header-actions > div { display: flex; align-items: center; gap: 8px; }
 .management-table { overflow: visible; }
 .management-row { min-height: 66px; padding: 12px 15px; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: minmax(180px, 1.5fr) minmax(180px, 1.25fr) 100px 52px; gap: 14px; align-items: center; }
 .management-table-intent .management-row { grid-template-columns: minmax(220px, 1.6fr) minmax(220px, 1.35fr) 64px 52px; }
@@ -303,12 +311,14 @@ a { color: inherit; text-decoration: none; }
 .editor-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
 .editor-aside { display: grid; gap: 14px; }
 .mode-tabs { display: flex; gap: 4px; }
-.mode-tabs button { padding: 5px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 10px; cursor: pointer; }
-.mode-tabs button.active { background: var(--surface-3); color: var(--text); }
+.mode-tabs button { padding: 5px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 10px; cursor: pointer; transition: color 140ms ease, background-color 140ms ease; }
+.mode-tabs button:hover { background: rgb(76 157 255 / 8%); color: #dcecff; }
+.mode-tabs button.active { background: var(--blue-soft); color: #b9d9ff; }
 .editor-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .editor-fields label, .editor-aside label { color: #c8ced9; display: grid; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
 .editor-fields label small { color: var(--muted-2); text-transform: none; letter-spacing: 0; }
 .editor-fields input:not(.checkbox), .editor-fields textarea, .editor-fields select, .editor-aside input, .editor-aside textarea, .editor-aside select { width: 100%; min-height: 38px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 9px; outline: 0; background: #0b0e14; color: var(--text); font-size: 12px; text-transform: none; letter-spacing: 0; }
+.editor-fields input[readonly] { border-color: var(--border); background: var(--surface-2); color: var(--muted); cursor: default; }
 .editor-fields textarea, .editor-aside textarea { min-height: 86px; resize: vertical; }
 .editor-fields select[multiple] { min-height: 116px; }
 .editor-fields .checkbox { width: 18px; height: 18px; accent-color: var(--accent); }

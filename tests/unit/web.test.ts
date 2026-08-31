@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { createScout, type ScoutServices } from "../../src/app.js";
-import { createWebApp, formatBritishDate, formatJiraDescription, renderMarkdown } from "../../src/web.js";
+import { createWebApp, deriveCanonicalKey, formatBritishDate, formatFriendlyDate, formatJiraDescription, renderMarkdown } from "../../src/web.js";
 
 let services: ScoutServices | undefined;
 let root: string | undefined;
@@ -17,9 +17,57 @@ afterEach(async () => {
 });
 
 describe("web boundary", () => {
+  it("derives stable canonical keys from a Knowledge type and name", () => {
+    expect(deriveCanonicalKey("project", "  Café Atlas Store  ")).toBe("project:cafe-atlas-store");
+    expect(deriveCanonicalKey("github_repository", "Example Org / Scout")).toBe("github_repository:example-org-scout");
+    expect(() => deriveCanonicalKey("project", "---")).toThrow("Name must include at least one letter or number.");
+  });
+
+  it("derives canonical keys for new records and preserves them on update", async () => {
+    root = await mkdtemp(join(tmpdir(), "scout-web-canonical-key-"));
+    services = createScout({ dataRoot: root, loadEnvFile: false, env: {} });
+    const server = createWebApp(services).listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const { port } = server.address() as AddressInfo;
+    const origin = `http://127.0.0.1:${port}`;
+
+    try {
+      const createResponse = await fetch(`${origin}/knowledge/entities/save`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ kind: "project", canonicalKey: "project:tampered", name: "Café Atlas Store", title: "", data: "{}" }),
+      });
+      expect(createResponse.status).toBe(302);
+      const created = services.memory.listEntities("project")[0];
+      expect(created.canonicalKey).toBe("project:cafe-atlas-store");
+
+      const updateResponse = await fetch(`${origin}/knowledge/entities/save`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ id: created.id, kind: "project", canonicalKey: "project:changed", name: "Renamed Atlas Store", title: "", data: "{}" }),
+      });
+      expect(updateResponse.status).toBe(302);
+      expect(services.memory.getEntity(created.id)?.canonicalKey).toBe("project:cafe-atlas-store");
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
   it("formats stored timestamps as readable British dates", () => {
     expect(formatBritishDate("2026-08-25T01:09:31.271+0100")).toBe("25 August 2026 at 01:09");
     expect(formatBritishDate("not-a-date")).toBe("not-a-date");
+  });
+
+  it("formats History timestamps relative to the current London date", () => {
+    const now = "2026-08-31T14:30:00+01:00";
+    expect(formatFriendlyDate("2026-08-31T09:05:00+01:00", now)).toBe("Today at 09:05");
+    expect(formatFriendlyDate("2026-08-30T18:45:00+01:00", now)).toBe("Yesterday at 18:45");
+    expect(formatFriendlyDate("2026-08-27T11:20:00+01:00", now)).toBe("Thursday at 11:20");
+    expect(formatFriendlyDate("2026-08-12T08:15:00+01:00", now)).toBe("12 August at 08:15");
+    expect(formatFriendlyDate("2025-12-04T16:10:00Z", now)).toBe("4 December 2025 at 16:10");
+    expect(formatFriendlyDate("not-a-date", now)).toBe("not-a-date");
   });
 
   it("turns newline-preserved Jira descriptions into readable Markdown structure", () => {
@@ -132,12 +180,14 @@ describe("web boundary", () => {
     services = createScout({ dataRoot: root, loadEnvFile: false, env: {} });
     const result = await services.query.run("Show details about DEMO-1042");
     await services.query.run("Create a branch name", result.sessionId, result.interactionId);
+    services.memory.createEntity({ kind: "project", canonicalKey: "project:audit-preview", name: "Audit Preview", data: {}, mcpExposed: false });
     const server = createWebApp(services).listen(0, "127.0.0.1");
     await new Promise<void>((resolve) => server.once("listening", resolve));
     const { port } = server.address() as AddressInfo;
     const origin = `http://127.0.0.1:${port}`;
     const history = await fetch(`${origin}/history`).then((response) => response.text());
     const detail = await fetch(`${origin}/history/${result.sessionId}`).then((response) => response.text());
+    const knowledge = await fetch(`${origin}/knowledge`).then((response) => response.text());
     const settings = await fetch(`${origin}/settings`).then((response) => response.text());
     const exported = await fetch(`${origin}/settings/export`).then((response) => response.json()) as { version: number; data: { interactions: unknown[] } };
     const backup = new Uint8Array(await fetch(`${origin}/settings/backup`).then((response) => response.arrayBuffer()));
@@ -146,6 +196,8 @@ describe("web boundary", () => {
     expect(history).toContain("Show details about DEMO-1042");
     expect(history).not.toContain("DEMO-1042-atlas-cache-catalog-lookups");
     expect(detail).toContain("Create a branch name");
+    expect(knowledge).toContain("Recent Knowledge audit");
+    expect(knowledge).toMatch(/<time datetime="[^"]+" title="\d{1,2} \w+ \d{4} at \d{2}:\d{2}">Today at \d{2}:\d{2}<\/time>/);
     expect(settings).toContain("Content and freshness");
     expect(settings).toContain("Data and backup");
     expect(settings).not.toContain("API_TOKEN");

@@ -4,21 +4,21 @@
 {% block content %}
 <main class="page narrow" data-page="knowledge-editor">
   <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/knowledge">Knowledge</a><span>›</span><a href="/knowledge/{{ collection.slug }}">{{ collection.label }}</a><span>›</span><span aria-current="page">{{ 'Edit' if entity.id else 'Add' }}</span></nav>
-  <header class="page-title management-heading"><div><h1>{{ 'Edit knowledge' if entity.id else 'Add knowledge' }}</h1><p>Manual changes are recorded in the local audit trail. A later source refresh may update source-owned canonical data, while manual facts remain separate.</p></div></header>
+  <header class="page-title management-heading"><div><h1>{{ 'Edit knowledge' if entity.id else 'Add knowledge' }}</h1><p>Manual changes are recorded in the local audit trail. A later source refresh may update source-owned canonical data, while manual facts remain separate.</p></div>{% if entity.id %}<div class="knowledge-editor-header-actions"><a class="button" data-knowledge-clean-action href="/knowledge/{{ collection.slug }}/{{ entity.id }}">View</a><div data-knowledge-dirty-actions hidden><a class="button" href="/knowledge/{{ collection.slug }}/{{ entity.id }}">Cancel</a><button class="button button-primary" type="submit" form="knowledge-record-form">Save</button></div></div>{% endif %}</header>
   {% if error %}<p class="notice notice-error">{{ error }}</p>{% endif %}
 
-  <form class="panel" action="/knowledge/entities/save" method="post">
+  <form class="panel" id="knowledge-record-form" data-knowledge-record-form action="/knowledge/entities/save" method="post">
     <header class="panel-header"><h2>Record</h2><span>{{ entity.kind | replace('_', ' ') }}</span></header>
     <div class="panel-body editor-fields">
       {% if entity.id %}<input type="hidden" name="id" value="{{ entity.id }}">{% endif %}
-      <label>Type<select name="kind" required>{% for kind in kinds %}<option value="{{ kind }}" {{ 'selected' if kind == entity.kind }}>{{ kind | replace('_', ' ') }}</option>{% endfor %}</select></label>
-      <label>Canonical key<input name="canonicalKey" required value="{{ entity.canonicalKey }}"></label>
-      <label>Name<input name="name" required value="{{ entity.name }}"></label>
+      <label>Type<select name="kind" data-canonical-kind required>{% for kind in kinds %}<option value="{{ kind }}" {{ 'selected' if kind == entity.kind }}>{{ kind | replace('_', ' ') }}</option>{% endfor %}</select></label>
+      <label>Canonical key<input name="canonicalKey" data-canonical-key readonly value="{{ entity.canonicalKey }}"><small>{{ 'Stable identity used for lookup and linking.' if entity.id else 'Generated from the selected type and name.' }}</small></label>
+      <label>Name<input name="name" data-canonical-name required value="{{ entity.name }}"></label>
       <label>Display title<input name="title" value="{{ entity.title or '' }}"></label>
       <label class="field-wide mcp-exposure-control"><span><input class="checkbox" type="checkbox" name="mcpExposed" {{ 'checked' if entity.mcpExposed }}> Expose this record identity to MCP</span><small>Private by default. MCP must request this exact record; enabling this does not automatically expose its facts, aliases or connections.</small></label>
       <label class="field-wide">Structured data (JSON)<textarea class="code-editor knowledge-json" name="data" spellcheck="false">{{ dataJson }}</textarea></label>
     </div>
-    <footer class="editor-actions"><button class="button button-primary" type="submit">Save record</button></footer>
+    {% if not entity.id %}<footer class="editor-actions"><button class="button button-primary" type="submit">Save record</button></footer>{% endif %}
   </form>
 
   {% if entity.id %}

@@ -51,12 +51,18 @@ examples?.addEventListener("click", (event) => {
 
 function renderSuggestions(value) {
   if (!examples || !catalog.length) return;
-  if (!value.trim()) {
+  const restoreInitialSuggestions = () => {
     examples.replaceChildren(...initialExampleButtons.map((button) => button.cloneNode(true)));
+  };
+  if (!value.trim()) {
+    restoreInitialSuggestions();
     return;
   }
   const ranked = rankPromptSuggestions(catalog, value);
-  if (!ranked.length) return;
+  if (!ranked.length) {
+    restoreInitialSuggestions();
+    return;
+  }
   examples.replaceChildren(...ranked.map((suggestion) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -103,6 +109,32 @@ document.querySelectorAll("textarea[data-submit-on-enter]").forEach((textarea) =
 document.querySelectorAll("[data-auto-submit]").forEach((control) => {
   control.addEventListener("change", () => control.form?.requestSubmit());
 });
+
+const knowledgeRecordForm = document.querySelector("[data-knowledge-record-form]");
+if (knowledgeRecordForm instanceof HTMLFormElement) {
+  const cleanAction = document.querySelector("[data-knowledge-clean-action]");
+  const dirtyActions = document.querySelector("[data-knowledge-dirty-actions]");
+  const canonicalKey = knowledgeRecordForm.querySelector("[data-canonical-key]");
+  const canonicalKind = knowledgeRecordForm.querySelector("[data-canonical-kind]");
+  const canonicalName = knowledgeRecordForm.querySelector("[data-canonical-name]");
+  const isNewRecord = !knowledgeRecordForm.querySelector('input[name="id"]');
+  const updateCanonicalKey = () => {
+    if (!isNewRecord || !(canonicalKey instanceof HTMLInputElement) || !(canonicalKind instanceof HTMLSelectElement) || !(canonicalName instanceof HTMLInputElement)) return;
+    const normalizedName = canonicalName.value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    canonicalKey.value = `${canonicalKind.value}:${normalizedName}`;
+  };
+  canonicalKind?.addEventListener("change", updateCanonicalKey);
+  canonicalName?.addEventListener("input", updateCanonicalKey);
+  updateCanonicalKey();
+  const initialValues = new URLSearchParams(new FormData(knowledgeRecordForm)).toString();
+  const updateKnowledgeActions = () => {
+    const dirty = new URLSearchParams(new FormData(knowledgeRecordForm)).toString() !== initialValues;
+    if (cleanAction instanceof HTMLElement) cleanAction.hidden = dirty;
+    if (dirtyActions instanceof HTMLElement) dirtyActions.hidden = !dirty;
+  };
+  knowledgeRecordForm.addEventListener("input", updateKnowledgeActions);
+  knowledgeRecordForm.addEventListener("change", updateKnowledgeActions);
+}
 
 document.querySelectorAll(".markdown-body img").forEach((image) => {
   if (!(image instanceof HTMLImageElement)) return;

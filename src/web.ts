@@ -129,10 +129,59 @@ export function formatBritishDate(value: unknown): string {
   }).format(date);
 }
 
-function entityInputFromBody(body: Record<string, unknown>) {
+export function formatFriendlyDate(value: unknown, now: Date | string | number = new Date()): string {
+  const original = String(value ?? "");
+  const date = new Date(original);
+  const reference = new Date(now);
+  if (!original || Number.isNaN(date.getTime()) || Number.isNaN(reference.getTime())) return original;
+
+  const parts = (input: Date) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+    timeZone: "Europe/London",
+  }).formatToParts(input).map(({ type, value: part }) => [type, part]));
+  const dayNumber = (input: Date) => {
+    const valueParts = parts(input);
+    return Date.UTC(Number(valueParts.year), Number(valueParts.month) - 1, Number(valueParts.day)) / 86_400_000;
+  };
+  const difference = dayNumber(reference) - dayNumber(date);
+  const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/London" }).format(date);
+  if (difference === 0) return `Today at ${time}`;
+  if (difference === 1) return `Yesterday at ${time}`;
+  if (difference > 1 && difference < 7) {
+    const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "Europe/London" }).format(date);
+    return `${weekday} at ${time}`;
+  }
+
+  const dateParts = parts(date);
+  const sameYear = dateParts.year === parts(reference).year;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    ...(sameYear ? {} : { year: "numeric" as const }),
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Europe/London",
+  }).format(date).replace(",", " at");
+}
+
+export function deriveCanonicalKey(kind: unknown, name: unknown): string {
+  const normalizedName = String(name ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (!normalizedName) throw new Error("Name must include at least one letter or number.");
+  return `${String(kind ?? "").trim()}:${normalizedName}`;
+}
+
+function entityInputFromBody(body: Record<string, unknown>, canonicalKey: string) {
   let data: unknown;
   try { data = JSON.parse(String(body.data ?? "{}")); } catch { throw new Error("Structured data must be valid JSON."); }
-  return entityInputSchema.parse({ kind: body.kind, canonicalKey: body.canonicalKey, name: body.name, title: String(body.title ?? "").trim() || undefined, data, mcpExposed: body.mcpExposed === "on" || body.mcpExposed === "true" });
+  return entityInputSchema.parse({ kind: body.kind, canonicalKey, name: body.name, title: String(body.title ?? "").trim() || undefined, data, mcpExposed: body.mcpExposed === "on" || body.mcpExposed === "true" });
 }
 
 function personProvider(entity: MemoryEntity): string {
@@ -244,6 +293,7 @@ export function createWebApp(services: ScoutServices): Express {
   });
   views.addFilter("markdown", (value: unknown) => new nunjucks.runtime.SafeString(renderMarkdown(value)));
   views.addFilter("britishDate", formatBritishDate);
+  views.addFilter("friendlyDate", formatFriendlyDate);
 
   app.disable("x-powered-by");
   app.use(express.urlencoded({ extended: false, limit: "32kb" }));
@@ -427,8 +477,10 @@ export function createWebApp(services: ScoutServices): Express {
 
   app.post("/knowledge/entities/save", (request, response) => {
     try {
-      const input = entityInputFromBody(request.body);
       const id = z.string().uuid().safeParse(request.body.id);
+      const existing = id.success ? services.memory.getEntity(id.data) : undefined;
+      const canonicalKey = existing?.canonicalKey ?? deriveCanonicalKey(request.body.kind, request.body.name);
+      const input = entityInputFromBody(request.body, canonicalKey);
       const entity = id.success ? services.memory.updateEntity(id.data, input) : services.memory.createEntity(input);
       services.memory.saveAlias(entity.id, entity.name);
       response.redirect(`/knowledge/${collectionByKind[entity.kind]}/${entity.id}`);

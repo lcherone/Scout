@@ -6,7 +6,7 @@
   <header class="page-title"><h1>{{ session.rootQuestion or session.title }}</h1><p>{{ session.interactionCount }} requests in this conversation tree. Each follow-up retains only its ancestor branch.</p></header>
   <section class="panel history-tree">
     <header class="panel-header"><h2>Question tree</h2><span>{{ interactions | length }}</span></header>
-    <div class="panel-body">{% for item in interactions %}<a class="history-branch-row" style="--branch-depth: {{ item.depth }}" href="/history/{{ session.id }}/{{ item.id }}"><span class="history-node"></span><div><strong>{{ item.question }}</strong><small>{{ item.intentIds | join(' · ') if item.intentIds | length else 'recorded interaction' }} · {{ item.createdAt }}</small></div><i aria-hidden="true">→</i></a>{% endfor %}</div>
+    <div class="panel-body">{% for item in interactions %}<a class="history-branch-row" style="--branch-depth: {{ item.depth }}" href="/history/{{ session.id }}/{{ item.id }}"><span class="history-node"></span><div><strong>{{ item.question }}</strong><small>{{ item.intentIds | join(' · ') if item.intentIds | length else 'recorded interaction' }} · <time datetime="{{ item.createdAt }}" title="{{ item.createdAt | britishDate }}">{{ item.createdAt | friendlyDate }}</time></small></div><i aria-hidden="true">→</i></a>{% endfor %}</div>
   </section>
 </main>
 {% endblock %}
