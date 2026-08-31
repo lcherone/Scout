@@ -5,10 +5,22 @@ test("landing context counts link to their collection and history pages", async 
   await expect(page.locator(".landing-footer")).toHaveCount(1);
   await expect(page.getByLabel("Scout sections").getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   const context = page.getByLabel("Known local context");
-  await expect(context.getByRole("link", { name: /Projects/ })).toHaveAttribute("href", "/knowledge/projects");
-  await expect(context.getByRole("link", { name: /Tickets/ })).toHaveAttribute("href", "/knowledge/tickets");
-  await expect(context.getByRole("link", { name: /People/ })).toHaveAttribute("href", "/knowledge/people");
+  const expectedCollections = [
+    ["Projects", "/knowledge/projects"],
+    ["Tickets", "/knowledge/tickets"],
+    ["People", "/knowledge/people"],
+    ["Pull requests", "/knowledge/pull-requests"],
+    ["Repositories", "/knowledge/repositories"],
+    ["Sites & environments", "/knowledge/sites"],
+    ["Tools", "/knowledge/tools"],
+  ] as const;
+  await expect(context.getByRole("link")).toHaveCount(expectedCollections.length + 1);
+  for (const [label, href] of expectedCollections) await expect(context.getByRole("link", { name: new RegExp(label) })).toHaveAttribute("href", href);
   await expect(context.getByRole("link", { name: /Recent/ })).toHaveAttribute("href", "/history");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(context.getByRole("link")).toHaveCount(8);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await context.getByRole("link", { name: /Projects/ }).click();
   await expect(page).toHaveURL(/\/knowledge\/projects$/);
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
@@ -113,7 +125,21 @@ test("AI Knowledge triage creates an evidence-backed proposal that still require
   await page.goto("/");
   await page.getByRole("textbox", { name: "Request", exact: true }).fill("Show details about DEMO-1042");
   await page.getByRole("button", { name: /Run/ }).click();
+  const auditSeed = await page.request.post("/knowledge/entities/save", { maxRedirects: 0, form: { kind: "project", canonicalKey: "", name: "Audit table fixture", title: "", data: "{}" } });
+  expect(auditSeed.status()).toBe(302);
+  const auditSeedId = auditSeed.headers().location.split("/").at(-1)!;
+  const auditFact = await page.request.post(`/knowledge/entities/${auditSeedId}/facts/save`, { maxRedirects: 0, form: { category: "audit evidence", text: "Table filter fixture" } });
+  expect(auditFact.status()).toBe(302);
   await page.goto("/knowledge");
+  const auditTable = page.locator('[data-data-table][data-table-label="recent Knowledge audit"]');
+  await expect(auditTable.getByRole("columnheader")).toHaveText(["Action", "Subject", "Actor", "Date"]);
+  await expect(auditTable.locator('th[aria-sort="descending"]')).toContainText("Date");
+  await auditTable.getByPlaceholder("Filter recent Knowledge audit").fill("fact");
+  await expect(auditTable.locator("tbody tr:not([hidden])").first()).toContainText("fact");
+  await expect(auditTable.locator("[data-table-summary]")).toContainText("filtered from");
+  await auditTable.getByPlaceholder("Filter recent Knowledge audit").fill("");
+  await auditTable.getByRole("button", { name: "Action", exact: true }).click();
+  await expect(auditTable.locator('th[aria-sort="ascending"]')).toContainText("Action");
   await page.getByLabel("Review request").fill("Review the current project naming for consistency");
   await page.getByRole("button", { name: "Propose changes" }).click();
   await expect(page).toHaveURL(/\/knowledge\?triaged=1$/);
@@ -234,10 +260,26 @@ test("stated knowledge requires confirmation and remains fully editable", async 
   await page.locator(".knowledge-add-fact").getByRole("button", { name: "Add" }).click();
   await expect(page.getByRole("textbox", { name: "Fact value" }).filter({ hasText: "Platform team" })).toBeVisible();
   await expect(page.locator("#facts").getByRole("button", { name: "Remove" }).first()).toBeVisible();
+  const factCard = page.locator(".knowledge-edit-fact").first();
+  const factValue = factCard.getByRole("textbox", { name: "Fact value" });
+  await factValue.fill("Long fact content that must remain inside its card.\n".repeat(80));
+  const factValueSize = await factValue.evaluate((textarea) => ({ height: textarea.clientHeight, scrollHeight: textarea.scrollHeight }));
+  expect(factValueSize.height).toBeGreaterThanOrEqual(300);
+  expect(factValueSize.height).toBeLessThanOrEqual(320);
+  expect(await factValue.evaluate((textarea) => textarea.scrollHeight > textarea.clientHeight)).toBe(true);
+  expect(await factCard.locator(".knowledge-fact-actions").evaluate((actions) => [...actions.querySelectorAll("button, .mcp-inline")].map((control) => Math.round(control.getBoundingClientRect().height)))).toEqual([38, 38, 38]);
+  expect(await factCard.evaluate((card) => {
+    const cardBounds = card.getBoundingClientRect();
+    return [...card.querySelectorAll("button")].every((button) => {
+      const bounds = button.getBoundingClientRect();
+      return bounds.left >= cardBounds.left && bounds.right <= cardBounds.right && bounds.bottom <= cardBounds.bottom;
+    });
+  })).toBe(true);
   await expectFactEditorContained();
   await page.locator(".back-link").click();
-  await expect(page.locator("dd").filter({ hasText: "Platform team" })).toBeVisible();
-  await expect(page.locator("dd").filter({ hasText: "Platform team" }).getByText("MCP", { exact: true })).toBeVisible();
+  const platformFact = page.locator("#known-facts tbody tr").filter({ hasText: "Platform team" });
+  await expect(platformFact).toBeVisible();
+  await expect(platformFact.getByText("MCP", { exact: true })).toBeVisible();
 
 });
 
@@ -342,7 +384,7 @@ test("canonical multi-intent result and compact drill-down knowledge", async ({ 
   await expect(page).toHaveURL(/\/knowledge\/projects\/[0-9a-f-]+$/);
   await expect(page.locator('[data-page="knowledge-detail"]')).toBeVisible();
   await expect(page.getByRole("heading", { name: "Atlas Demo Store" })).toBeVisible();
-  await expect(page.locator(".detail-list").first()).toContainText("example-org/sample-storefront");
+  await expect(page.locator("#known-facts")).toContainText("example-org/sample-storefront");
   await expect(page.locator("header.topbar")).toBeVisible();
   expect(browserErrors).toEqual([]);
 });
@@ -488,6 +530,23 @@ test("Knowledge drills from project to ticket with breadcrumbs and exposes perso
   await expect(breadcrumb).toContainText("Atlas Demo Store");
   await expect(breadcrumb).toContainText("Tickets");
   await expect(page.getByRole("heading", { name: /DEMO-1042/ })).toBeVisible();
+  const connectionsTable = page.locator('[data-data-table][data-table-label="connections"]');
+  await expect(connectionsTable.getByRole("columnheader")).toHaveText(["Connection", "Knowledge item", "Type", "Direction"]);
+  await expect(connectionsTable.locator("tbody tr:not([hidden])")).toHaveCount(4);
+  await expect(connectionsTable.locator('th[aria-sort="ascending"]')).toContainText("Connection");
+  await connectionsTable.getByPlaceholder("Filter connections").fill("reported by");
+  await expect(connectionsTable.locator("tbody tr:not([hidden])")).toHaveCount(1);
+  await expect(connectionsTable.locator("tbody tr:not([hidden])")).toContainText("reported by");
+  await expect(connectionsTable.locator("[data-table-summary]")).toHaveText("1–1 of 1 (filtered from 4)");
+  await connectionsTable.getByPlaceholder("Filter connections").fill("");
+  await connectionsTable.getByRole("button", { name: "Connection" }).click();
+  await expect(connectionsTable.locator('th[aria-sort="descending"]')).toContainText("Connection");
+  await expect(connectionsTable.locator("tbody tr:not([hidden])").first()).toContainText("reported by");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(connectionsTable.getByPlaceholder("Filter connections")).toBeVisible();
+  expect(await connectionsTable.locator("[data-table-scroll]").evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await breadcrumb.getByRole("link", { name: "Atlas Demo Store" }).click();
   await expect(page.getByRole("heading", { name: "Atlas Demo Store" })).toBeVisible();
 
@@ -519,6 +578,7 @@ test("known facts render safe Markdown structure instead of a plain text wall", 
   await page.getByRole("link", { name: /DEMO-1042/ }).first().click();
 
   const knownFacts = page.locator(".panel").filter({ has: page.getByRole("heading", { name: "Known facts" }) });
+  await expect(knownFacts.getByRole("columnheader")).toHaveText(["Category", "Value", "Source", "Access"]);
   const markdown = knownFacts.locator(".markdown-body").filter({ hasText: "Change Summary" });
   await expect(markdown.getByRole("heading", { name: "Change Summary", level: 1 })).toBeVisible();
   await expect(markdown.getByRole("link", { name: "Jira ticket" })).toHaveAttribute("target", "_blank");
@@ -526,6 +586,21 @@ test("known facts render safe Markdown structure instead of a plain text wall", 
   await expect(markdown.locator("code")).toHaveText("hero--mobile-text-below-image");
   await expect(markdown.getByRole("img", { name: "After" })).toBeVisible();
   await expect(markdown.getByRole("link", { name: "Open image: Unavailable before image" })).toBeVisible();
+  const ticketId = new URL(page.url()).pathname.split("/").at(-1)!;
+  for (let index = 1; index <= 5; index += 1) {
+    const response = await page.request.post(`/knowledge/entities/${ticketId}/facts/save`, { form: { category: `pagination ${index}`, text: `Fact ${index}` } });
+    expect(response.ok()).toBe(true);
+  }
+  await page.reload();
+  const factsTable = page.locator('[data-data-table][data-table-label="known facts"]');
+  await expect(factsTable.locator("tbody tr:not([hidden])")).toHaveCount(5);
+  await expect(factsTable.getByRole("button", { name: "Next page" })).toBeEnabled();
+  await factsTable.getByRole("button", { name: "Next page" }).click();
+  await expect(factsTable.locator("[data-table-page]")).toContainText("Page 2 of");
+  await expect(factsTable.locator("tbody tr:not([hidden])")).not.toHaveCount(0);
+  await factsTable.getByPlaceholder("Filter known facts").fill("Fact 4");
+  await expect(factsTable.locator("tbody tr:not([hidden])")).toHaveCount(1);
+  await expect(factsTable.locator("tbody tr:not([hidden])")).toContainText("Fact 4");
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(browserErrors).toEqual([]);

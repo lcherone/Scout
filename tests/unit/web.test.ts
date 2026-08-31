@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { createScout, type ScoutServices } from "../../src/app.js";
-import { createWebApp, deriveCanonicalKey, formatBritishDate, formatFriendlyDate, formatJiraDescription, renderMarkdown } from "../../src/web.js";
+import { createWebApp, deriveCanonicalKey, formatBritishDate, formatFriendlyDate, formatJiraDescription, groupConnections, renderMarkdown } from "../../src/web.js";
 
 let services: ScoutServices | undefined;
 let root: string | undefined;
@@ -21,6 +21,18 @@ describe("web boundary", () => {
     expect(deriveCanonicalKey("project", "  Café Atlas Store  ")).toBe("project:cafe-atlas-store");
     expect(deriveCanonicalKey("github_repository", "Example Org / Scout")).toBe("github_repository:example-org-scout");
     expect(() => deriveCanonicalKey("project", "---")).toThrow("Name must include at least one letter or number.");
+  });
+
+  it("groups Knowledge connections by relationship type", () => {
+    const connections = [
+      { id: "1", entityId: "a", entityKind: "person", entityName: "Developer", direction: "outgoing", relation: "assigned_to", mcpExposed: false },
+      { id: "2", entityId: "b", entityKind: "person", entityName: "Reporter", direction: "outgoing", relation: "reported_by", mcpExposed: false },
+      { id: "3", entityId: "c", entityKind: "person", entityName: "Reviewer", direction: "incoming", relation: "assigned_to", mcpExposed: false },
+    ] as Parameters<typeof groupConnections>[0];
+    expect(groupConnections(connections)).toEqual([
+      { relation: "assigned_to", label: "assigned to", items: [connections[0], connections[2]] },
+      { relation: "reported_by", label: "reported by", items: [connections[1]] },
+    ]);
   });
 
   it("derives canonical keys for new records and preserves them on update", async () => {
@@ -197,6 +209,9 @@ describe("web boundary", () => {
     expect(history).not.toContain("DEMO-1042-atlas-cache-catalog-lookups");
     expect(detail).toContain("Create a branch name");
     expect(knowledge).toContain("Recent Knowledge audit");
+    expect(knowledge).toContain('data-table-label="recent Knowledge audit"');
+    expect(knowledge).toContain('id="recent-knowledge-audit"');
+    expect(knowledge).toContain('data-sort-key="created"');
     expect(knowledge).toMatch(/<time datetime="[^"]+" title="\d{1,2} \w+ \d{4} at \d{2}:\d{2}">Today at \d{2}:\d{2}<\/time>/);
     expect(settings).toContain("Content and freshness");
     expect(settings).toContain("Data and backup");

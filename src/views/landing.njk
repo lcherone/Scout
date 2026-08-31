@@ -22,9 +22,7 @@
     <script type="application/json" id="suggestion-catalog">{{ suggestionCatalogJson | safe }}</script>
 
     <div class="known-strip" aria-label="Known local context">
-      <a href="/knowledge/projects">Projects <strong>{{ counts.projects }}</strong></a>
-      <a href="/knowledge/tickets">Tickets <strong>{{ counts.tickets }}</strong></a>
-      <a href="/knowledge/people">People <strong>{{ counts.people }}</strong></a>
+      {% for collection in collections %}<a href="/knowledge/{{ collection.slug }}">{{ collection.label }} <strong>{{ collection.count }}</strong></a>{% endfor %}
       <a href="/history">Recent <strong>{{ counts.recent }}</strong></a>
     </div>
   </main>

@@ -220,6 +220,18 @@ function personIdentityView(memory: ScoutServices["memory"], entity: EntityDetai
   };
 }
 
+export function groupConnections(connections: EntityDetail["relationships"]) {
+  const groups = new Map<string, EntityDetail["relationships"]>();
+  for (const connection of connections) {
+    const items = groups.get(connection.relation) ?? [];
+    items.push(connection);
+    groups.set(connection.relation, items);
+  }
+  return [...groups.entries()]
+    .map(([relation, items]) => ({ relation, label: relation.replaceAll("_", " "), items }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+}
+
 const knowledgeCollections = {
   projects: { label: "Projects", kind: "project" },
   tickets: { label: "Tickets", kind: "jira_ticket" },
@@ -285,6 +297,10 @@ function canonicalDetails(entity: { kind: string; data: unknown }): Array<{ labe
 export function createWebApp(services: ScoutServices): Express {
   const app = express();
   const integrationStatuses = createIntegrationStatusCache(services);
+  const landingKnowledgeCollections = () => {
+    const counts = services.memory.entityKindCounts();
+    return Object.entries(knowledgeCollections).map(([slug, collection]) => ({ ...collection, slug, count: counts[collection.kind] ?? 0 }));
+  };
 
   const views = nunjucks.configure(resolve(projectRoot, "src", "views"), {
     autoescape: true,
@@ -396,6 +412,7 @@ export function createWebApp(services: ScoutServices): Express {
       suggestions: pickPromptSuggestions(),
       suggestionCatalogJson: JSON.stringify(promptSuggestions).replace(/</g, "\\u003c"),
       counts: services.memory.counts(),
+      collections: landingKnowledgeCollections(),
     });
   });
 
@@ -407,6 +424,7 @@ export function createWebApp(services: ScoutServices): Express {
         suggestions: pickPromptSuggestions(),
         suggestionCatalogJson: JSON.stringify(promptSuggestions).replace(/</g, "\\u003c"),
         counts: services.memory.counts(),
+        collections: landingKnowledgeCollections(),
         error: "Enter a request before running Scout.",
       });
       return;
@@ -421,6 +439,7 @@ export function createWebApp(services: ScoutServices): Express {
         suggestions: pickPromptSuggestions(),
         suggestionCatalogJson: JSON.stringify(promptSuggestions).replace(/</g, "\\u003c"),
         counts: services.memory.counts(),
+        collections: landingKnowledgeCollections(),
         prompt: parsed.data.prompt,
         error: error instanceof Error ? error.message : "Scout could not resolve that request.",
       });
@@ -607,7 +626,8 @@ export function createWebApp(services: ScoutServices): Express {
     const feedbackFacts = entity.facts.filter((fact) => feedbackCategories.has(fact.category));
     const knowledgeFacts = entity.facts.filter((fact) => !feedbackCategories.has(fact.category)).map((fact) => entity.kind === "jira_ticket" && fact.category === "description" ? { ...fact, text: formatJiraDescription(fact.text) } : fact);
     const hasDescriptionFact = knowledgeFacts.some(({ category }) => category === "description");
-    response.render("knowledge-detail.njk", { entity, ...personIdentityView(services.memory, entity), details: canonicalDetails(entity), feedbackFacts, knowledgeFacts, hasDescriptionFact, collection: { ...collection, slug: request.params.collection }, via, viaCollection: via ? { slug: collectionByKind[via.kind], label: knowledgeCollections[collectionByKind[via.kind] as keyof typeof knowledgeCollections]?.label } : undefined, collectionByKind });
+    const identityView = personIdentityView(services.memory, entity);
+    response.render("knowledge-detail.njk", { entity, ...identityView, connectionGroups: groupConnections(identityView.connections), details: canonicalDetails(entity), feedbackFacts, knowledgeFacts, hasDescriptionFact, collection: { ...collection, slug: request.params.collection }, via, viaCollection: via ? { slug: collectionByKind[via.kind], label: knowledgeCollections[collectionByKind[via.kind] as keyof typeof knowledgeCollections]?.label } : undefined, collectionByKind });
   });
 
   app.get("/knowledge/:collection/:id/edit", (request, response, next) => {

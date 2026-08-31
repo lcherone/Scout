@@ -110,6 +110,95 @@ document.querySelectorAll("[data-auto-submit]").forEach((control) => {
   control.addEventListener("change", () => control.form?.requestSubmit());
 });
 
+document.querySelectorAll("textarea[data-auto-grow]").forEach((textarea) => {
+  if (!(textarea instanceof HTMLTextAreaElement)) return;
+  const resize = () => {
+    textarea.style.height = "auto";
+    const height = Math.min(textarea.scrollHeight, 320);
+    textarea.style.height = `${height}px`;
+    textarea.classList.toggle("is-scrollable", textarea.scrollHeight > 320);
+  };
+  textarea.addEventListener("input", resize);
+  resize();
+});
+
+document.querySelectorAll("[data-data-table]").forEach((tableRoot) => {
+  const tableBody = tableRoot.querySelector("tbody");
+  const filterInput = tableRoot.querySelector("[data-table-filter]");
+  const pageSizeSelect = tableRoot.querySelector("[data-table-page-size]");
+  const previousButton = tableRoot.querySelector("[data-table-previous]");
+  const nextButton = tableRoot.querySelector("[data-table-next]");
+  const summary = tableRoot.querySelector("[data-table-summary]");
+  const pageLabel = tableRoot.querySelector("[data-table-page]");
+  const emptyState = tableRoot.querySelector("[data-table-empty]");
+  const scrollArea = tableRoot.querySelector("[data-table-scroll]");
+  if (!(tableBody instanceof HTMLTableSectionElement) || !(filterInput instanceof HTMLInputElement) || !(pageSizeSelect instanceof HTMLSelectElement)) return;
+
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const rows = [...tableBody.querySelectorAll("[data-table-row]")].map((row, index) => ({ row, index }));
+  let page = 1;
+  let pageSize = Number.parseInt(tableRoot.getAttribute("data-page-size") ?? pageSizeSelect.value, 10) || 5;
+  let sortKey = tableRoot.getAttribute("data-initial-sort") ?? "";
+  let sortDirection = tableRoot.getAttribute("data-initial-direction") === "descending" ? "descending" : "ascending";
+  pageSizeSelect.value = String(pageSize);
+
+  const sortValue = (row, key) => row.getAttribute(`data-sort-${key}`) ?? "";
+  const render = () => {
+    const query = filterInput.value.trim().toLocaleLowerCase();
+    const filtered = rows.filter(({ row }) => !query || (row.textContent ?? "").toLocaleLowerCase().includes(query));
+    const sortButton = sortKey ? tableRoot.querySelector(`[data-sort-key="${CSS.escape(sortKey)}"]`) : null;
+    const sortType = sortButton?.getAttribute("data-sort-type") ?? "text";
+    const ordered = [...filtered].sort((left, right) => {
+      if (!sortKey) return left.index - right.index;
+      const leftValue = sortValue(left.row, sortKey);
+      const rightValue = sortValue(right.row, sortKey);
+      let result;
+      if (sortType === "number") result = (Number(leftValue) || 0) - (Number(rightValue) || 0);
+      else if (sortType === "date") result = (Date.parse(leftValue) || 0) - (Date.parse(rightValue) || 0);
+      else result = collator.compare(leftValue, rightValue);
+      return sortDirection === "descending" ? -result : result;
+    });
+
+    const pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
+    page = Math.min(page, pageCount);
+    const start = (page - 1) * pageSize;
+    const end = Math.min(start + pageSize, ordered.length);
+    for (const { row } of rows) row.hidden = true;
+    for (const { row } of ordered) tableBody.append(row);
+    ordered.slice(start, end).forEach(({ row }) => { row.hidden = false; });
+
+    tableRoot.querySelectorAll("[data-sort-key]").forEach((button) => {
+      const active = button.getAttribute("data-sort-key") === sortKey;
+      button.setAttribute("aria-pressed", String(active));
+      button.toggleAttribute("data-sort-direction", active);
+      if (active) button.setAttribute("data-sort-direction", sortDirection);
+      const heading = button.closest("th");
+      if (heading) heading.setAttribute("aria-sort", active ? sortDirection : "none");
+    });
+    if (summary) summary.textContent = ordered.length ? `${start + 1}–${end} of ${ordered.length}${ordered.length !== rows.length ? ` (filtered from ${rows.length})` : ""}` : `0 of ${rows.length}`;
+    if (pageLabel) pageLabel.textContent = `Page ${page} of ${pageCount}`;
+    if (previousButton instanceof HTMLButtonElement) previousButton.disabled = page <= 1;
+    if (nextButton instanceof HTMLButtonElement) nextButton.disabled = page >= pageCount;
+    if (emptyState instanceof HTMLElement) emptyState.hidden = ordered.length > 0;
+    if (scrollArea instanceof HTMLElement) scrollArea.hidden = ordered.length === 0;
+  };
+
+  tableRoot.querySelectorAll("[data-sort-key]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const nextKey = button.getAttribute("data-sort-key") ?? "";
+      sortDirection = sortKey === nextKey && sortDirection === "ascending" ? "descending" : "ascending";
+      sortKey = nextKey;
+      page = 1;
+      render();
+    });
+  });
+  filterInput.addEventListener("input", () => { page = 1; render(); });
+  pageSizeSelect.addEventListener("change", () => { pageSize = Number.parseInt(pageSizeSelect.value, 10) || 5; page = 1; render(); });
+  previousButton?.addEventListener("click", () => { page = Math.max(1, page - 1); render(); });
+  nextButton?.addEventListener("click", () => { page += 1; render(); });
+  render();
+});
+
 const knowledgeRecordForm = document.querySelector("[data-knowledge-record-form]");
 if (knowledgeRecordForm instanceof HTMLFormElement) {
   const cleanAction = document.querySelector("[data-knowledge-clean-action]");
