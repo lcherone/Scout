@@ -286,7 +286,7 @@ function canonicalDetails(entity: { kind: string; data: unknown }): Array<{ labe
   const values: Array<[string, unknown]> = entity.kind === "jira_ticket" ? [
     ["Status", data.status], ["Issue type", data.issueType], ["Project", data.project?.name], ["Jira project", data.sourceProject?.name], ["Reporter", data.reporter], ["Assignee", data.assignee], ["Priority", data.priority], ["Comments", data.comments?.length], ["Linked pull requests", data.linkedPullRequests?.length], ["Description", formatJiraDescription(data.description)], ["Updated", formatBritishDate(data.updatedAt)],
   ] : entity.kind === "github_pull_request" ? [
-    ["State", data.state], ["Repository", `${data.owner ?? ""}/${data.repository ?? ""}`], ["Author", data.author], ["Branches", `${data.head ?? ""} → ${data.base ?? ""}`], ["Commits", data.commits?.length], ["Changed files", data.files?.length], ["Reviews", data.reviews?.length], ["Review comments", data.reviewComments?.length], ["Conversation comments", data.issueComments?.length], ["Updated", data.updatedAt],
+    ["State", data.state], ["Repository", `${data.owner ?? ""}/${data.repository ?? ""}`], ["Author", data.author], ["Branches", `${data.head ?? ""} → ${data.base ?? ""}`], ["Commits", data.commits?.length], ["Changed files", data.files?.length], ["Reviews", data.reviews?.length], ["Review comments", data.reviewComments?.length], ["Conversation comments", data.issueComments?.length], ["Updated", formatBritishDate(data.updatedAt)],
   ] : entity.kind === "github_repository" ? [["Owner", data.owner], ["Repository", data.repository]]
     : entity.kind === "project" ? [["Project ID", data.id], ["Branch alias", data.branchAlias]]
       : entity.kind === "person" ? [["Source identity", data.provider]] : [];

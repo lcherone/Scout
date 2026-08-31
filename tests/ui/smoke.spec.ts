@@ -43,7 +43,7 @@ test("optional fixture assistant handles general queries without injecting work 
   await expect(page.locator("[data-copy-source]")).toContainText("Fixture assistant response");
   await expect(page.locator("[data-copy-source]")).not.toContainText("DEMO-1042");
   await page.getByText("Inspect compilation order", { exact: true }).click();
-  await expect(page.getByText(/fixture · only unresolved\/general content/)).toBeVisible();
+  await expect(page.getByText(/fixture · answered a general question/)).toBeVisible();
   expect(browserErrors).toEqual([]);
 });
 
@@ -146,6 +146,8 @@ test("AI Knowledge triage creates an evidence-backed proposal that still require
   const queue = page.locator(".proposal-queue");
   await expect(queue).toContainText("User triage request");
   await expect(queue).toContainText("Review the current project naming for consistency");
+  await expect(queue.locator("time").first()).toHaveText(/Today at \d{2}:\d{2}/);
+  await expect(queue).not.toContainText(/\d{4}-\d{2}-\d{2}T\d{2}:/);
   await queue.getByRole("button", { name: "Confirm" }).first().click();
   await expect(page.locator('[data-page="knowledge-detail"]')).toBeVisible();
   await expect(page.getByText("ai observation", { exact: true })).toBeVisible();
@@ -213,6 +215,25 @@ test("stated knowledge requires confirmation and remains fully editable", async 
         .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? element.tagName);
     })).toEqual([]);
   };
+  const expectConnectionsContained = async () => {
+    const connectionsPanel = page.locator("#connections");
+    await expect(connectionsPanel).toBeVisible();
+    expect(await connectionsPanel.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true);
+    expect(await connectionsPanel.evaluate((panel) => {
+      const panelBounds = panel.getBoundingClientRect();
+      return [...panel.querySelectorAll("input:not([type=hidden]), select, label, button")]
+        .filter((element) => {
+          const bounds = element.getBoundingClientRect();
+          return bounds.left < panelBounds.left || bounds.right > panelBounds.right;
+        })
+        .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? element.tagName);
+    })).toEqual([]);
+    expect(await connectionsPanel.locator(".knowledge-connection-form").evaluateAll((forms) => forms.every((form) => {
+      const fields = form.querySelector(".knowledge-connection-fields")?.getBoundingClientRect();
+      const actions = form.querySelector(".knowledge-connection-actions")?.getBoundingClientRect();
+      return Boolean(fields && actions && fields.bottom <= actions.top + 1);
+    }))).toBe(true);
+  };
 
   await page.goto("/");
   await page.getByRole("textbox", { name: "Request", exact: true }).fill("The main repo for Atlas Demo Store is https://github.com/example-org/atlas-demo-store");
@@ -231,12 +252,14 @@ test("stated knowledge requires confirmation and remains fully editable", async 
   await page.getByRole("link", { name: "Edit knowledge" }).click();
   await expect(page.locator('[data-page="knowledge-editor"]')).toBeVisible();
   await expectFactEditorContained();
+  await expectConnectionsContained();
   const headerActions = page.locator(".knowledge-editor-header-actions");
   await expect(headerActions.getByRole("link", { name: "View", exact: true })).toBeVisible();
   await expect(headerActions.getByRole("link", { name: "Cancel", exact: true })).toBeHidden();
   await expect(headerActions.getByRole("button", { name: "Save", exact: true })).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expectConnectionsContained();
 
   const entityExposure = page.getByLabel("Expose this record identity to MCP");
   await expect(page.getByLabel("Canonical key")).toHaveValue("project:atlas-demo");
@@ -665,6 +688,8 @@ test("ticket enrichment shows Jira discussion and linked GitHub PR feedback as e
   await page.getByRole("button", { name: /Run/ }).click();
   await expect(page.locator(".source-list")).toContainText("DEMO-1043");
   await expect(page.locator(".source-list").getByText("GitHub", { exact: true })).toHaveCount(4);
+  await expect(page.locator(".source-list time").first()).toHaveText(/Today at \d{2}:\d{2}/);
+  await expect(page.locator(".source-list")).not.toContainText(/\d{4}-\d{2}-\d{2}T\d{2}:/);
   const output = page.locator("[data-copy-source]");
   await expect(output).toContainText("Jira discussion (2)");
   await expect(output).toContainText("Linked pull requests (4)");
@@ -677,6 +702,9 @@ test("ticket enrichment shows Jira discussion and linked GitHub PR feedback as e
   await expect(page.locator(".feedback-list")).toContainText("Please keep the sample package changes linked to this demo ticket.");
   await page.getByRole("link", { name: /example-org\/atlas-demo-store#203/ }).click();
   await expect(page.getByRole("heading", { name: "Discussion & feedback" })).toBeVisible();
+  const updatedDetail = page.locator(".canonical-grid > div").filter({ hasText: "Updated" });
+  await expect(updatedDetail.locator("dd")).toHaveText(/\d{1,2} \w+ \d{4} at \d{2}:\d{2}/);
+  await expect(updatedDetail).not.toContainText(/\d{4}-\d{2}-\d{2}T/);
   await expect(page.locator(".feedback-list")).toContainText("The sample approach is clear; please cover the fallback path.");
   await expect(page.locator(".feedback-list")).toContainText("Can the demo include fallback coverage?");
   await page.setViewportSize({ width: 390, height: 844 });

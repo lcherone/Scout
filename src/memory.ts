@@ -650,6 +650,7 @@ export class MemoryStore {
         const matches = new Set(queryTerms.filter((term) => questionTerms.has(term) || resultTerms.has(term))).size;
         return { candidate, result, matches, questionMatches, score: matches * 10 + questionMatches * 3 + resultMatches };
       })
+      .filter(({ result }) => !this.isHistoryResult(result))
       .filter(({ matches }) => matches >= requiredMatches)
       .sort((left, right) => right.score - left.score || right.candidate.createdAt.localeCompare(left.candidate.createdAt));
     const directPromptMatches = eligible.filter(({ questionMatches }) => questionMatches >= requiredMatches);
@@ -725,9 +726,32 @@ export class MemoryStore {
     if (result && typeof result === "object") {
       const record = result as Record<string, unknown>;
       const preferred = [record.summary, record.output].find((value): value is string => typeof value === "string" && Boolean(value.trim()));
-      if (preferred) return preferred.trim().replace(/\s+/g, " ").slice(0, 1_200);
+      if (preferred) return this.plainTextSummary(preferred).slice(0, 1_200);
     }
-    return this.interactionResultText(result).trim().replace(/\s+/g, " ").slice(0, 1_200) || "Stored interaction";
+    return this.plainTextSummary(this.interactionResultText(result)).slice(0, 1_200) || "Stored interaction";
+  }
+
+  private plainTextSummary(value: string): string {
+    return value
+      .replace(/\r\n?/g, "\n")
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
+      .replace(/<[^>]+>/g, " ")
+      .split("\n")
+      .map((line) => line.trim()
+        .replace(/^#{1,6}\s+/, "")
+        .replace(/^>\s?/, "")
+        .replace(/^(?:[-+*]|\d+[.)])\s+/, "")
+        .replace(/^(?:[-*_]\s*){3,}$/, "")
+        .replace(/\*\*|__|~~|`/g, ""))
+      .filter(Boolean)
+      .join(" · ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  private isHistoryResult(result: unknown): boolean {
+    return Boolean(result && typeof result === "object" && (result as Record<string, unknown>).outputTitle === "Relevant history");
   }
 
   private isKnowledgeLookup(question: string): boolean {

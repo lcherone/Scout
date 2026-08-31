@@ -76,4 +76,33 @@ describe("memory store", () => {
       .toEqual([expect.objectContaining({ id: homepageInteraction, sessionId: homepageSession })]);
     database.close();
   });
+
+  it("returns Markdown-safe history summaries and excludes previous history lookup wrappers", () => {
+    const database = openDatabase(":memory:");
+    const memory = new MemoryStore(database);
+    const sourceSession = memory.ensureSession(undefined, "Prepare SS-6777 performance work");
+    const sourceId = memory.recordInteraction({
+      sessionId: sourceSession,
+      question: "Prepare SS-6777 performance work",
+      plan: [],
+      context: {},
+      result: { output: "### Task\n\n**Status:** In Progress\n\n- Review performance\n- Verify larger PLPs\n\n[Ticket](https://jira.example.test/SS-6777)" },
+    });
+    const lookupSession = memory.ensureSession(undefined, "Who is working on SS-6777?");
+    memory.recordInteraction({
+      sessionId: lookupSession,
+      question: "Who is working on SS-6777?",
+      plan: [],
+      context: {},
+      result: { outputTitle: "Relevant history", output: "### Prepare SS-6777 performance work\n\n**Status:** In Progress" },
+    });
+
+    const hits = memory.searchInteractions("what do we know about SS-6777 performance work");
+    expect(hits).toEqual([expect.objectContaining({
+      id: sourceId,
+      summary: "Task · Status: In Progress · Review performance · Verify larger PLPs · Ticket (https://jira.example.test/SS-6777)",
+    })]);
+    expect(hits[0]?.summary).not.toMatch(/#{1,6}|\*\*/);
+    database.close();
+  });
 });

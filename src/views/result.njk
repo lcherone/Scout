@@ -1,4 +1,5 @@
 {% extends "shell.njk" %}
+{% from "components/date-time.njk" import friendlyTime %}
 {% block title %}Result — Scout{% endblock %}
 {% block back %}<a class="back-link" href="/?restore=1">← Back to prompt</a>{% endblock %}
 {% block content %}
@@ -61,7 +62,7 @@
   </section>
 
   <aside class="result-aside">
-    <article class="panel"><header class="panel-header"><h2>Source reads</h2><span>{{ result.sources | length }}</span></header><div class="panel-body">{% if result.sources | length %}<ul class="source-list">{% for source in result.sources %}<li><span class="source-state source-{{ source.status }}">{{ source.status }}</span><strong>{{ source.provider }}</strong><p>{{ source.message }}{% if source.fetchedAt %}<br><small>{{ source.fetchedAt }}</small>{% endif %}</p></li>{% endfor %}</ul>{% else %}<p class="empty-state">No external source reads required.</p>{% endif %}</div></article>
+    <article class="panel"><header class="panel-header"><h2>Source reads</h2><span>{{ result.sources | length }}</span></header><div class="panel-body">{% if result.sources | length %}<ul class="source-list">{% for source in result.sources %}<li><span class="source-state source-{{ source.status }}">{{ source.status }}</span><strong>{{ source.provider }}</strong><p>{{ source.message }}{% if source.fetchedAt %}<br><small>{{ friendlyTime(source.fetchedAt) }}</small>{% endif %}</p></li>{% endfor %}</ul>{% else %}<p class="empty-state">No external source reads required.</p>{% endif %}</div></article>
     <article class="panel memory-panel">
       <header class="panel-header"><h2>Memory</h2><span class="tag">SQLite</span></header>
       <div class="panel-body">

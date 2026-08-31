@@ -11,6 +11,16 @@ class TextProvider implements AssistantProvider {
   async complete() { return this.text; }
 }
 
+class CapturingProvider implements AssistantProvider {
+  readonly id = "fixture" as const;
+  readonly available = true;
+  request = "";
+  async complete(_kind: Parameters<AssistantProvider["complete"]>[0], request: string) {
+    this.request = request;
+    return "Concise handover";
+  }
+}
+
 describe("configuration assistant review boundary", () => {
   it("returns valid disabled fixture drafts without persisting them", async () => {
     const root = await mkdtemp(join(tmpdir(), "scout-assistant-"));
@@ -64,6 +74,18 @@ describe("configuration assistant review boundary", () => {
     await expect(assistant.answerGeneral("Explain dependency injection")).resolves.toMatchObject({ provider: "fixture", text: expect.stringContaining("Explain dependency injection") });
     await expect(assistant.answerGeneral("What is the weather today?")).resolves.toMatchObject({ provider: "fixture", text: expect.stringContaining("does not have live/current-information access") });
     await expect(assistant.classify("summarise deployments", [{ id: "deployment_summary", name: "Deployment summary", description: "Summarise deployments.", enabled: true, matcher: { phrases: ["summarise deployments"], symbols: [] }, requirements: [], output: { type: "template", template: "Summary" }, examples: ["summarise deployments"] }])).resolves.toMatchObject({ intentIds: ["deployment_summary"] });
+  });
+
+  it("summarises oversized results against the original request while preserving head and tail context", async () => {
+    const provider = new CapturingProvider();
+    const assistant = new ConfigurationAssistant(provider);
+    const source = `HEAD-CONTEXT\n${"x".repeat(120_000)}\nEXPECTED-OUTPUT-AT-TAIL`;
+    await expect(assistant.summarise(source, "Prepare a concise client handover")).resolves.toMatchObject({ text: "Concise handover", derived: true });
+    expect(provider.request).toContain("User request\nPrepare a concise client handover");
+    expect(provider.request).toContain("HEAD-CONTEXT");
+    expect(provider.request).toContain("middle source context omitted");
+    expect(provider.request).toContain("EXPECTED-OUTPUT-AT-TAIL");
+    expect(provider.request.length).toBeLessThanOrEqual(100_000);
   });
 
   it("keeps AI Knowledge proposals pending until the existing confirmation boundary accepts them", async () => {

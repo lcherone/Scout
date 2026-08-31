@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createScout } from "../../src/app.js";
 import type { AssistantProvider, AssistantTask } from "../../src/assistant.js";
+import { renderMarkdown } from "../../src/web.js";
 
 class ClassifyingProvider implements AssistantProvider {
   readonly id = "fixture" as const;
@@ -130,7 +131,7 @@ describe("fixture query pipeline", () => {
     const result = await scout.query.run("Show details about DEMO-1042, and please prepare it carefully for release");
     expect(result.plan.map(({ id }) => id)).toEqual(["ticket_details", "release_check"]);
     expect(result.plan[1]?.reason).toContain("assistant classified unresolved fragment");
-    expect(result.trace).toContainEqual(expect.objectContaining({ label: "Assistant", value: expect.stringContaining("only unresolved/general content") }));
+    expect(result.trace).toContainEqual(expect.objectContaining({ label: "Assistant", value: expect.stringContaining("classified unresolved request text") }));
     scout.close(); await rm(root, { recursive: true, force: true });
   });
 
@@ -163,6 +164,29 @@ describe("fixture query pipeline", () => {
     const unrelated = await scout.query.run("Explain dependency injection");
     expect(unrelated.output).toBe("General fixture answer");
     expect(unrelated.history).toEqual([]);
+    scout.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("renders stored Markdown output as a plain history excerpt instead of a nested heading", async () => {
+    const root = await mkdtemp(join(tmpdir(), "scout-query-history-markdown-"));
+    const scout = createScout({ dataRoot: root, loadEnvFile: false, env: {}, assistantProvider: new ClassifyingProvider() });
+    const sessionId = scout.memory.ensureSession(undefined, "Prepare storefront performance handover");
+    scout.memory.recordInteraction({
+      sessionId,
+      question: "Prepare storefront performance handover",
+      plan: [],
+      context: {},
+      result: { output: "### Task\n\n**Status:** In Progress\n\n- Verify cached output\n- Record the handover" },
+    });
+
+    const result = await scout.query.run("what do we know about storefront performance handover?");
+    const html = renderMarkdown(result.output);
+    expect(result.outputTitle).toBe("Relevant history");
+    expect(html).toContain("<h3>Prepare storefront performance handover</h3>");
+    expect(html).toContain("<p>Task · Status: In Progress · Verify cached output · Record the handover</p>");
+    expect(html).not.toContain("<h3>Task");
+    expect(html).not.toContain("<strong>Status:");
     scout.close();
     await rm(root, { recursive: true, force: true });
   });

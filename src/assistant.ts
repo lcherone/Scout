@@ -28,7 +28,7 @@ export class FixtureAssistantProvider implements AssistantProvider {
   readonly capabilities = { currentInformation: false, external: false } as const;
   async complete(kind: AssistantTask, request: string): Promise<string> {
     if (kind === "general") return `Fixture assistant response\n\n${request}`;
-    if (kind === "summary") return `Derived summary\n${request.slice(0, 600)}`;
+    if (kind === "summary") return request.slice(0, 600);
     if (kind === "classification") {
       const input = classificationRequestSchema.parse(JSON.parse(request));
       const lower = input.text.toLowerCase();
@@ -100,7 +100,7 @@ function instructionsFor(kind: AssistantTask): string {
   if (kind === "intent" || kind === "rule") return `Propose one disabled Scout ${kind} configuration. Use only the supplied schema. Do not include executable code, shell commands, secrets, URLs, or filesystem paths.`;
   if (kind === "classification") return "Classify only the unresolved request text against the supplied Scout intent IDs. Return only IDs from that list. Do not answer the request.";
   if (kind === "knowledge_triage") return "Propose reviewed Scout Knowledge changes only. Every proposal needs concise evidence. Never claim unsupported facts, include secrets, or mutate source evidence.";
-  if (kind === "summary") return "Summarise the supplied oversized context accurately and compactly. State that the text is a derived summary and retain important provenance references.";
+  if (kind === "summary") return "Summarise the supplied oversized context for the user's request. Lead with the outcome or recommended next action. Preserve confirmed decisions, requirements, material evidence and provenance references. Include implementation or verification state, blockers or unknowns, and the next owner/action only when supported. Omit empty sections, repetition and low-value detail. Never invent facts. The surrounding application labels the result as a derived summary.";
   return "Answer the user's general question directly. You have no live search or current-information capability. Do not claim freshness and do not infer or include unrelated work context.";
 }
 
@@ -299,9 +299,19 @@ export class ConfigurationAssistant {
     return { text: generalCompletionSchema.parse(await this.provider.complete("general", clean)), provider: this.provider.id };
   }
 
-  async summarise(source: string): Promise<{ text: string; derived: true; provider: AssistantProvider["id"] } | undefined> {
+  async summarise(source: string, request = "Summarise this context"): Promise<{ text: string; derived: true; provider: AssistantProvider["id"] } | undefined> {
     if (!this.provider.available) return undefined;
-    const text = generalCompletionSchema.parse(await this.provider.complete("summary", source.slice(0, 100_000)));
+    const userRequest = request.trim().slice(0, 5_000) || "Summarise this context";
+    const prefix = `User request\n${userRequest}\n\nContext to summarise\n`;
+    const sourceBudget = 100_000 - prefix.length;
+    let boundedSource = source;
+    if (source.length > sourceBudget) {
+      const marker = "\n\n[… middle source context omitted; full evidence remains stored locally …]\n\n";
+      const retained = sourceBudget - marker.length;
+      const headLength = Math.floor(retained * 0.7);
+      boundedSource = `${source.slice(0, headLength)}${marker}${source.slice(-(retained - headLength))}`;
+    }
+    const text = generalCompletionSchema.parse(await this.provider.complete("summary", `${prefix}${boundedSource}`));
     return { text, derived: true, provider: this.provider.id };
   }
 

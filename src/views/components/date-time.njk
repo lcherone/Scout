@@ -1,0 +1,1 @@
+{% macro friendlyTime(value, className = '') %}<time datetime="{{ value }}" title="{{ value | britishDate }}"{% if className %} class="{{ className }}"{% endif %}>{{ value | friendlyDate }}</time>{% endmacro %}

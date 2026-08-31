@@ -80,6 +80,7 @@ export class QueryService {
     const configuredIntents = this.intents?.list() ?? builtInIntents;
     let plan = planIntents(text, symbols, configuredIntents);
     let assistantProvider: "none" | "fixture" | "openai" = "none";
+    let assistantUse = "";
     let issue: JiraIssue | undefined;
     const pullRequests: PullRequestFixture[] = [];
     const toolResults: ToolFixtureResult[] = [];
@@ -105,6 +106,7 @@ export class QueryService {
     if (unresolved && this.assistant?.provider.available) {
       const classified = await this.assistant.classify(unresolved, configuredIntents);
       assistantProvider = this.assistant.provider.id;
+      assistantUse = "classified unresolved request text";
       const existing = new Set(plan.operations.map(({ id }) => id));
       for (const id of classified.intentIds) {
         const intent = configuredIntents.find((candidate) => candidate.id === id && candidate.enabled);
@@ -216,13 +218,15 @@ export class QueryService {
       compiled.title = "Assistant response";
       compiled.text = answer.text;
       assistantProvider = answer.provider;
+      assistantUse = "answered a general question";
     }
     const summaryLimit = this.settings?.get().contextSummaryCharacterLimit ?? 40_000;
     if (compiled.text.length > summaryLimit && this.assistant?.provider.available) {
-      const summary = await this.assistant.summarise(compiled.text);
+      const summary = await this.assistant.summarise(compiled.text, text);
       if (summary) {
         compiled.text = `Derived context summary\n\n${summary.text}\n\nThe complete source evidence remains stored locally and unchanged.`;
         assistantProvider = summary.provider;
+        assistantUse = "summarised an oversized result";
       }
     }
     if (knowledgeProposal) {
@@ -283,7 +287,7 @@ export class QueryService {
         ...plan.requirements.map((requirement) => ({ label: "Requirement", value: requirement })),
         ...matchedRules.map((rule) => ({ label: "Rule", value: `${rule.priority} · ${rule.id}` })),
         ...historyHits.map((hit) => ({ label: "History", value: `${hit.question} · ${hit.url}` })),
-        ...(assistantProvider !== "none" ? [{ label: "Assistant", value: `${assistantProvider} · only unresolved/general content` }] : []),
+        ...(assistantProvider !== "none" ? [{ label: "Assistant", value: `${assistantProvider} · ${assistantUse || "assisted this result"}` }] : []),
       ],
       memory: `${countsBeforeInteraction.total} durable entities available; ${entities.length} resolved for this request. This interaction was stored in the current session.`,
       memoryAvailable: countsBeforeInteraction.total,

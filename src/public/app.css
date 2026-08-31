@@ -419,8 +419,18 @@ a { color: inherit; text-decoration: none; }
 .knowledge-fact-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
 .knowledge-fact-actions form { display: inline-flex; }
 .knowledge-fact-actions .button, .knowledge-fact-actions .mcp-inline { min-height: 38px; height: 38px; }
-.knowledge-edit-connection { align-items: start; flex-wrap: wrap; }
-.knowledge-edit-connection > form:first-of-type { flex: 2; }
+.knowledge-edit-connection, .knowledge-add-connection { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 11px; background: #0c0f15; display: grid; gap: 10px; }
+.knowledge-connection-header { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.knowledge-connection-header > div { min-width: 0; display: grid; }
+.knowledge-connection-header strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.knowledge-connection-header small { color: var(--muted); font-size: 9px; }
+.knowledge-connection-header form { flex: none; display: inline-flex; }
+.knowledge-connection-form { min-width: 0; display: grid; gap: 9px; }
+.knowledge-connection-fields { min-width: 0; display: grid; grid-template-columns: minmax(150px, .7fr) minmax(0, 1.3fr); gap: 8px; }
+.knowledge-connection-fields label { min-width: 0; color: var(--muted); display: grid; gap: 5px; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; }
+.knowledge-connection-fields input, .knowledge-connection-fields select { width: 100%; min-width: 0; min-height: 38px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; outline: 0; background: #0b0e14; color: var(--text); font-size: 11px; text-transform: none; letter-spacing: 0; }
+.knowledge-connection-actions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
+.knowledge-connection-actions .button, .knowledge-connection-actions .mcp-inline { min-height: 38px; height: 38px; }
 .identity-editor { display: grid; gap: 14px; }
 .identity-editor > .field-help { margin: 0; }
 .identity-link-list, .identity-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
@@ -440,7 +450,6 @@ a { color: inherit; text-decoration: none; }
 .identity-empty p { margin: 0; }
 .knowledge-add-row { display: flex; gap: 7px; }
 .knowledge-add-row input, .knowledge-add-row select { flex: 1; }
-.knowledge-add-connection select { flex: 2; }
 .knowledge-json { min-height: 220px !important; }
 .mcp-exposure-control { padding: 11px 12px; border: 1px solid #4d477f; border-radius: 10px; background: var(--accent-soft); }
 .mcp-exposure-control > span { display: flex; align-items: center; gap: 8px; color: #d7d3ff; font-size: 11px; text-transform: none; letter-spacing: 0; }
@@ -503,6 +512,8 @@ details summary { color: var(--muted); font-size: 11px; cursor: pointer; }
   .knowledge-edit-row > form:last-child { align-self: flex-end; }
   .knowledge-fact-fields { grid-template-columns: 1fr; }
   .knowledge-fact-actions { flex-wrap: wrap; }
+  .knowledge-connection-fields { grid-template-columns: 1fr; }
+  .knowledge-connection-actions { flex-wrap: wrap; }
   .tool-action-catalog { grid-template-columns: 1fr; }
   .identity-link-form { grid-template-columns: 1fr; }
   .identity-link-form .mcp-inline { justify-self: start; }

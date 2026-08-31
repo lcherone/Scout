@@ -1,4 +1,5 @@
 {% extends "shell.njk" %}
+{% from "components/date-time.njk" import friendlyTime %}
 {% block title %}History — Scout{% endblock %}
 {% block content %}
 <main class="page narrow" data-page="history">
@@ -7,7 +8,7 @@
   <section class="panel history-list">
     <header class="panel-header"><h2>Sessions</h2><span>{{ sessions | length }}</span></header>
     {% if sessions | length %}
-      {% for session in sessions %}<a class="history-row" href="/history/{{ session.id }}"><div><strong>{{ session.rootQuestion or session.title }}</strong><span>{{ session.interactionCount }} request{{ '' if session.interactionCount == 1 else 's' }} · <time datetime="{{ session.updatedAt }}" title="{{ session.updatedAt | britishDate }}">{{ session.updatedAt | friendlyDate }}</time></span></div><i aria-hidden="true">→</i></a>{% endfor %}
+      {% for session in sessions %}<a class="history-row" href="/history/{{ session.id }}"><div><strong>{{ session.rootQuestion or session.title }}</strong><span>{{ session.interactionCount }} request{{ '' if session.interactionCount == 1 else 's' }} · {{ friendlyTime(session.updatedAt) }}</span></div><i aria-hidden="true">→</i></a>{% endfor %}
     {% else %}<p class="empty-state panel-empty">No requests have been recorded yet.</p>{% endif %}
   </section>
 </main>

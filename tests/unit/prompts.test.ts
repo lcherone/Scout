@@ -44,11 +44,8 @@ describe("prompt compilation", () => {
       Inline review comments
       - Reviewer One, src/catalog/cache.ts:42: Please add a test showing the cached and uncached demo results match.
 
-      PR conversation
-      No PR conversation comments were returned.
-
       Expected output
-      Review for correctness, regressions, edge cases and requirement alignment. Order findings by severity and include file/line references. Do not change code unless explicitly asked."
+      Lead with actionable findings ordered by severity, with file/line references and requirement impact. If there are no findings, say so explicitly. End with a compact handover covering review outcome, verification gaps, blockers and the next action; omit empty sections and do not repeat the source context. Do not change code unless explicitly asked."
     `);
   });
 
@@ -56,7 +53,19 @@ describe("prompt compilation", () => {
     const prompt = compileStartTicketPrompt(fixtureJiraIssue);
     expect(prompt).toContain("Prepare implementation work for DEMO-1042 — Cache catalog lookups.");
     expect(prompt).toContain("DEMO-1042-atlas-cache-catalog-lookups");
-    expect(prompt).toContain("Keep the change focused and preserve existing behaviour.");
+    expect(prompt).toContain("acceptance evidence from the ticket and reviews");
+    expect(prompt).toContain("next owner/action");
+    expect(prompt).not.toContain("Linked pull requests (0)");
+  });
+
+  it("omits empty evidence sections from generated prompts", () => {
+    const pullRequest = { ...fixturePullRequest, reviews: [], reviewComments: [], issueComments: [] };
+    const prompt = compileCodeReviewPrompt(pullRequest, { ...fixtureJiraIssue, comments: [] });
+    expect(prompt).not.toContain("Jira discussion");
+    expect(prompt).not.toContain("Submitted reviews");
+    expect(prompt).not.toContain("Inline review comments");
+    expect(prompt).not.toContain("PR conversation");
+    expect(prompt).toContain("compact handover");
   });
 
   it("bounds large PR context while retaining an omission trace", () => {

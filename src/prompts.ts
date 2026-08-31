@@ -66,6 +66,7 @@ export function formatToolResult(result: ToolFixtureResult): string {
 }
 
 function jiraEvidence(issue: JiraIssue): string {
+  if (!issue.comments.length) return "";
   const shown = issue.comments.slice(0, 25);
   const comments = shown.map((comment) =>
     `- ${comment.author}${comment.createdAt ? ` · ${comment.createdAt}` : ""}\n  ${clipped(comment.body, 800).replaceAll("\n", "\n  ")}`,
@@ -75,7 +76,7 @@ function jiraEvidence(issue: JiraIssue): string {
 }
 
 function pullRequestEvidence(pullRequests: PullRequestFixture[]): string {
-  if (!pullRequests.length) return "Linked pull requests (0)\nNo linked pull requests were returned by Jira.";
+  if (!pullRequests.length) return "";
   return `Linked pull requests (${pullRequests.length})\n${pullRequests.map((pullRequest) => {
     const reference = `${pullRequest.owner}/${pullRequest.repository}#${pullRequest.number}`;
     const allReviews = pullRequest.reviews ?? [];
@@ -101,18 +102,19 @@ function pullRequestEvidence(pullRequests: PullRequestFixture[]): string {
       `${reference} — ${pullRequest.title}`,
       `State: ${pullRequest.state} · ${pullRequest.head} → ${pullRequest.base} · Author: ${pullRequest.author}`,
       `Description\n${clipped(pullRequest.body)}`,
-      `Reviews (${allReviews.length})\n${reviews.join("\n") || "  None returned."}`,
-      `Inline review comments (${pullRequest.reviewComments.length})\n${inlineComments.join("\n") || "  None returned."}`,
-      `PR conversation (${allConversation.length})\n${conversation.join("\n") || "  None returned."}`,
-      `Commits (${allCommits.length})\n${commits.join("\n") || "  None returned."}`,
-      `Changed files (${pullRequest.files.length})\n${files.join("\n") || "  None returned."}`,
-    ].join("\n");
+      allReviews.length ? `Reviews (${allReviews.length})\n${reviews.join("\n")}` : "",
+      pullRequest.reviewComments.length ? `Inline review comments (${pullRequest.reviewComments.length})\n${inlineComments.join("\n")}` : "",
+      allConversation.length ? `PR conversation (${allConversation.length})\n${conversation.join("\n")}` : "",
+      allCommits.length ? `Commits (${allCommits.length})\n${commits.join("\n")}` : "",
+      pullRequest.files.length ? `Changed files (${pullRequest.files.length})\n${files.join("\n")}` : "",
+    ].filter(Boolean).join("\n");
   }).join("\n\n")}`;
 }
 
 export function compileCodeReviewPrompt(pullRequest: PullRequestFixture, issue?: JiraIssue): string {
+  const discussion = issue ? jiraEvidence(issue) : "";
   const ticketSection = issue
-    ? `\nLinked ticket\n${issue.key} — ${issue.summary}\n${issue.description}\n\n${jiraEvidence(issue)}\n`
+    ? `\nLinked ticket\n${issue.key} — ${issue.summary}\n${issue.description}${discussion ? `\n\n${discussion}` : ""}\n`
     : "";
   const selectedFiles = pullRequest.files.slice(0, 25);
   const files = [
@@ -123,11 +125,18 @@ export function compileCodeReviewPrompt(pullRequest: PullRequestFixture, issue?:
   const inlineComments = pullRequest.reviewComments.map((comment) => `- ${comment.author}, ${comment.path}:${comment.line}: ${clipped(comment.body, 700)}`);
   const conversation = (pullRequest.issueComments ?? []).map((comment) => `- ${comment.author}: ${clipped(comment.body, 700)}`);
 
-  return `Task\nPerform a full code review of ${pullRequest.owner}/${pullRequest.repository}#${pullRequest.number}: ${pullRequest.title}.\n\nPull request\nState: ${pullRequest.state}\nBranches: ${pullRequest.head} → ${pullRequest.base}\nAuthor: ${pullRequest.author}\nReviewers: ${pullRequest.reviewers.join(", ") || "None returned"}\nDescription: ${clipped(pullRequest.body)}\n${ticketSection}\nChanged files\n${files}\n\nSubmitted reviews\n${reviews.join("\n") || "No submitted reviews were returned."}\n\nInline review comments\n${inlineComments.join("\n") || "No inline review comments were returned."}\n\nPR conversation\n${conversation.join("\n") || "No PR conversation comments were returned."}\n\nExpected output\nReview for correctness, regressions, edge cases and requirement alignment. Order findings by severity and include file/line references. Do not change code unless explicitly asked.`;
+  const evidenceSections = [
+    reviews.length ? `Submitted reviews\n${reviews.join("\n")}` : "",
+    inlineComments.length ? `Inline review comments\n${inlineComments.join("\n")}` : "",
+    conversation.length ? `PR conversation\n${conversation.join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+
+  return `Task\nPerform a full code review of ${pullRequest.owner}/${pullRequest.repository}#${pullRequest.number}: ${pullRequest.title}.\n\nPull request\nState: ${pullRequest.state}\nBranches: ${pullRequest.head} → ${pullRequest.base}\nAuthor: ${pullRequest.author}\nReviewers: ${pullRequest.reviewers.join(", ") || "None returned"}\nDescription: ${clipped(pullRequest.body)}\n${ticketSection}\nChanged files\n${files}${evidenceSections ? `\n\n${evidenceSections}` : ""}\n\nExpected output\nLead with actionable findings ordered by severity, with file/line references and requirement impact. If there are no findings, say so explicitly. End with a compact handover covering review outcome, verification gaps, blockers and the next action; omit empty sections and do not repeat the source context. Do not change code unless explicitly asked.`;
 }
 
 export function compileStartTicketPrompt(issue: JiraIssue, pullRequests: PullRequestFixture[] = []): string {
-  return `Task\nPrepare implementation work for ${issue.key} — ${issue.summary}.\n\nFresh source context\nStatus: ${issue.status}\nType: ${issue.issueType}\nProject: ${issue.project.name}\nDescription: ${issue.description}\n\n${jiraEvidence(issue)}\n\n${pullRequestEvidence(pullRequests)}\n\nSuggested branch\n${branchNameFor(issue)}\n\nExpected output\nReturn a concise implementation plan, likely affected areas, risks and unclear requirements. Account for the linked implementation and all recorded feedback. Keep the change focused and preserve existing behaviour.`;
+  const evidence = [jiraEvidence(issue), pullRequestEvidence(pullRequests)].filter(Boolean).join("\n\n");
+  return `Task\nPrepare implementation work for ${issue.key} — ${issue.summary}.\n\nFresh source context\nStatus: ${issue.status}\nType: ${issue.issueType}\nProject: ${issue.project.name}\nDescription: ${issue.description}${evidence ? `\n\n${evidence}` : ""}\n\nSuggested branch\n${branchNameFor(issue)}\n\nExpected output\nReturn a concise work handover covering the objective, focused implementation approach, likely affected areas, acceptance evidence from the ticket and reviews, verification needed, risks or blockers, and the next owner/action. Omit empty sections, distinguish confirmed facts from unknowns, and do not repeat the source context.`;
 }
 
 export function compileCombinedOutput(input: {
@@ -152,7 +161,8 @@ export function compileCombinedOutput(input: {
     outputs.push(compileStartTicketPrompt(input.issue, input.pullRequests));
   }
   if (input.operations.some(({ id }) => id === "ticket_details") && input.issue) {
-    outputs.push(`Ticket details\n${input.issue.key} — ${input.issue.summary}\nStatus: ${input.issue.status}\nType: ${input.issue.issueType}\nProject: ${input.issue.project.name}\nReporter: ${input.issue.reporter}\nAssignee: ${input.issue.assignee}\nUpdated: ${input.issue.updatedAt}\n\nDescription\n${input.issue.description}\n\n${jiraEvidence(input.issue)}\n\n${pullRequestEvidence(input.pullRequests ?? [])}`);
+    const evidence = [jiraEvidence(input.issue), pullRequestEvidence(input.pullRequests ?? [])].filter(Boolean).join("\n\n");
+    outputs.push(`Ticket details\n${input.issue.key} — ${input.issue.summary}\nStatus: ${input.issue.status}\nType: ${input.issue.issueType}\nProject: ${input.issue.project.name}\nReporter: ${input.issue.reporter}\nAssignee: ${input.issue.assignee}\nUpdated: ${input.issue.updatedAt}\n\nDescription\n${input.issue.description}${evidence ? `\n\n${evidence}` : ""}`);
   }
   if (input.operations.some(({ id }) => id === "branch_name") && input.issue) {
     outputs.push(`Branch suggestion\n${branchNameFor(input.issue)}`);
