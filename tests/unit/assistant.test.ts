@@ -1,8 +1,8 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { ConfigurationAssistant, FixtureAssistantProvider, NoneAssistantProvider, type AssistantProvider } from "../../src/assistant.js";
+import { describe, expect, it, vi } from "vitest";
+import { ConfigurationAssistant, FixtureAssistantProvider, NoneAssistantProvider, OpenAIAssistantProvider, type AssistantProvider } from "../../src/assistant.js";
 import { createScout } from "../../src/app.js";
 
 class TextProvider implements AssistantProvider {
@@ -20,11 +20,36 @@ describe("configuration assistant review boundary", () => {
     const intent = await scout.assistant.proposeIntent("Summarise deployments");
     const rule = await scout.assistant.proposeRule("Keep deployment summaries concise");
     const tool = await scout.assistant.proposeTool("Add a tool that can look up a webpage when given a URL");
+    const codex = await scout.assistant.proposeTool("Add a Codex CLI tool that can be used to ask questions");
     expect(intent.enabled).toBe(false); expect(rule.enabled).toBe(false);
     expect(tool).toMatchObject({ enabled: false, type: "http", adapter: "webpage", actions: { read: { mode: "read" } } });
+    expect(codex).toMatchObject({ enabled: false, type: "cli", command: "codex", actions: { ask: { mode: "read", args: ["exec", "--ephemeral", "--sandbox", "read-only", "{target}"] } } });
+    expect(scout.toolRegistry.test(codex, "ask", "Explain dependency injection")).toMatchObject({ passed: true, action: { command: "codex", args: ["exec", "--ephemeral", "--sandbox", "read-only", "Explain dependency injection"], shell: false } });
     expect(await readFile(scout.intents.filename, "utf8")).toBe(beforeIntents);
     expect(scout.rules.list()).toEqual(beforeRules);
     scout.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("uses an OpenAI strict tool schema and normalizes named actions into the registry shape", async () => {
+    const fetchMock = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { text: { format: { schema: Record<string, unknown> } } };
+      const schema = body.text.format.schema as { properties: Record<string, unknown>; required: string[] };
+      expect(schema.required.sort()).toEqual(Object.keys(schema.properties).sort());
+      expect(schema.properties.actions).toMatchObject({ type: "array", items: { additionalProperties: false } });
+      return new Response(JSON.stringify({ output_text: JSON.stringify({
+        id: "codex_cli", name: "Codex CLI", description: "Ask questions through Codex CLI.", enabled: true,
+        aliases: ["codex", "codex cli"], triggers: ["ask codex"], type: "cli", command: "codex", adapter: null,
+        timeoutMs: 120000, maxOutputBytes: 262144, allowPrivateNetwork: false,
+        actions: [{ name: "ask", mode: "read", inputType: "string", description: "Ask Codex one question.", exampleTarget: "Explain this project", args: ["unexpected"], targetPattern: "" }],
+      }) }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const assistant = new ConfigurationAssistant(new OpenAIAssistantProvider("test-key"));
+      await expect(assistant.proposeTool("Add a Codex CLI tool that can ask questions")).resolves.toMatchObject({ enabled: false, type: "cli", command: "codex", actions: { ask: { mode: "read", args: ["exec", "--ephemeral", "--sandbox", "read-only", "{target}"], targetPattern: "^[\\s\\S]{1,10000}$" } } });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("rejects malformed and unsafe output and exposes a manual unavailable state", async () => {

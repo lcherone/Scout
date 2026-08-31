@@ -478,6 +478,22 @@ test("guided rule flow previews, saves and injects the rule into a real prompt",
   await expect(page.locator("[data-copy-source]")).toContainText("Keep ticket summaries concise, evidence-backed, and ordered by importance.");
 });
 
+test("tool assistant drafts a mock-testable inline Codex CLI question tool", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("console", (message) => { if (message.type() === "error") browserErrors.push(message.text()); });
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  await page.goto("/tools/new");
+  await page.getByRole("textbox", { name: "Request", exact: true }).fill("add codex cli tool, it should be able to be used to ask questions");
+  await page.getByRole("button", { name: "Create draft" }).click();
+  await expect(page.getByRole("textbox", { name: "Tool JSON" })).toHaveValue(/"command": "codex"/);
+  await expect(page.locator('.editor-aside select[name="testAction"]')).toHaveValue("ask");
+  await expect(page.getByLabel("Example target")).toHaveValue("Explain this project in one paragraph");
+  await page.getByRole("button", { name: "Mock test" }).click();
+  await expect(page.locator("[data-config-result]")).toContainText("codex exec --ephemeral --sandbox read-only Explain this project in one paragraph");
+  await expect(page.locator("[data-config-result]")).toContainText("shell: false · read");
+  expect(browserErrors).toEqual([]);
+});
+
 test("Tools supports adding, validating, mock-testing, enabling and using another safe CLI", async ({ page }) => {
   const browserErrors: string[] = [];
   page.on("console", (message) => { if (message.type() === "error") browserErrors.push(message.text()); });

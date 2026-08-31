@@ -120,6 +120,14 @@ document.querySelectorAll("[data-configuration-form]").forEach((form) => {
     if (!payload.ok) return;
     const raw = form.querySelector('[name="raw"]');
     if (raw instanceof HTMLTextAreaElement) raw.value = payload.raw;
+    const actions = payload.draft?.actions && typeof payload.draft.actions === "object" ? Object.entries(payload.draft.actions) : [];
+    const testAction = document.querySelector(`[form="${form.dataset.kind}-test-helper"][name="testAction"]`);
+    if (testAction instanceof HTMLSelectElement && actions.length) {
+      testAction.replaceChildren(...actions.map(([name]) => new Option(name, name)));
+    }
+    const testTarget = document.querySelector(`[form="${form.dataset.kind}-test-helper"][name="testTarget"]`);
+    const exampleTarget = actions[0]?.[1]?.exampleTarget;
+    if (testTarget instanceof HTMLInputElement && typeof exampleTarget === "string") testTarget.value = exampleTarget;
     const source = form.querySelector("[data-source-input]");
     if (source instanceof HTMLInputElement) source.value = "assisted";
     setMode("advanced");

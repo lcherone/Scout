@@ -41,8 +41,11 @@ export class FixtureAssistantProvider implements AssistantProvider {
       return JSON.stringify({ proposals: entity ? [{ kind: "fact", summary: `Review an AI-suggested note for ${entity.name}.`, evidence: [{ label: "User triage request", reference: input.request }], payload: { entityId: entity.id, entityName: entity.name, category: "ai_observation", text: input.request } }] : [] });
     }
     if (kind === "tool") {
+      const codex = /\bcodex\b/i.test(request);
       const webpage = /web|url|page|http/i.test(request);
-      return JSON.stringify(webpage
+      return JSON.stringify(codex
+        ? { id: "codex_cli", name: "Codex CLI", description: request.slice(0, 500), enabled: false, aliases: ["codex", "codex cli"], triggers: ["ask codex", "use codex cli"], type: "cli", command: "codex", timeoutMs: 120000, maxOutputBytes: 262144, allowPrivateNetwork: false, actions: { ask: { mode: "read", inputType: "string", description: "Ask Codex a question through its non-interactive CLI.", exampleTarget: "Explain this project in one paragraph", args: ["exec", "--ephemeral", "--sandbox", "read-only", "{target}"], targetPattern: "^[\\s\\S]{1,10000}$" } } }
+        : webpage
         ? { id: "webpage_lookup", name: "Webpage lookup", description: request.slice(0, 500), enabled: false, aliases: ["webpage lookup"], triggers: ["look up webpage"], type: "http", adapter: "webpage", timeoutMs: 10000, maxOutputBytes: 262144, allowPrivateNetwork: false, actions: { read: { mode: "read", inputType: "url", args: ["GET", "{target}"], targetPattern: "^https?://" } } }
         : { id: "custom_tool", name: request.slice(0, 80), description: request.slice(0, 500), enabled: false, aliases: [], triggers: [], type: "adapter", adapter: "requires_implementation", timeoutMs: 10000, maxOutputBytes: 262144, allowPrivateNetwork: false, actions: { inspect: { mode: "read", inputType: "string", args: ["inspect", "{target}"], targetPattern: "^[a-zA-Z0-9._-]+$" } } });
     }
@@ -93,7 +96,7 @@ export class OpenAIAssistantProvider implements AssistantProvider {
 }
 
 function instructionsFor(kind: AssistantTask): string {
-  if (kind === "tool") return "Propose one disabled Scout tool registration. Prefer adapter webpage for public URL reading. Never include credentials, shell syntax, executable paths, or dangerous/write actions. Unsupported custom adapters must use adapter requires_implementation.";
+  if (kind === "tool") return "Propose one disabled Scout tool registration. Return actions as an array of named actions. Prefer adapter webpage for public URL reading. When explicitly asked for a Codex CLI question tool, use type cli, command codex, no adapter, one read action named ask, and arguments exec, --ephemeral, --sandbox, read-only, {target}. Never include credentials, shell syntax, executable paths, or dangerous/write actions. Unsupported custom adapters must use adapter requires_implementation.";
   if (kind === "intent" || kind === "rule") return `Propose one disabled Scout ${kind} configuration. Use only the supplied schema. Do not include executable code, shell commands, secrets, URLs, or filesystem paths.`;
   if (kind === "classification") return "Classify only the unresolved request text against the supplied Scout intent IDs. Return only IDs from that list. Do not answer the request.";
   if (kind === "knowledge_triage") return "Propose reviewed Scout Knowledge changes only. Every proposal needs concise evidence. Never claim unsupported facts, include secrets, or mutate source evidence.";
@@ -128,11 +131,21 @@ const toolJsonSchema = {
   type: "object", additionalProperties: false,
   properties: {
     id: { type: "string", pattern: "^[a-z][a-z0-9_-]{1,63}$" }, name: { type: "string", minLength: 2 }, description: { type: "string", minLength: 4 }, enabled: { type: "boolean" },
-    aliases: { type: "array", items: { type: "string", minLength: 2 } }, triggers: { type: "array", items: { type: "string", minLength: 2 } }, type: { type: "string", enum: ["http", "adapter"] },
-    adapter: { type: "string" }, timeoutMs: { type: "integer", minimum: 250, maximum: 30000 }, maxOutputBytes: { type: "integer", minimum: 1024, maximum: 2000000 }, allowPrivateNetwork: { type: "boolean" },
-    actions: { type: "object", additionalProperties: { type: "object", additionalProperties: false, properties: { mode: { type: "string", enum: ["read"] }, inputType: { type: "string", enum: ["string", "slug", "path", "url"] }, args: { type: "array", items: { type: "string" } }, targetPattern: { type: "string" } }, required: ["mode", "inputType", "args", "targetPattern"] } },
+    aliases: { type: "array", items: { type: "string", minLength: 2 } }, triggers: { type: "array", items: { type: "string", minLength: 2 } }, type: { type: "string", enum: ["cli", "http", "adapter"] },
+    command: { type: ["string", "null"] }, adapter: { type: ["string", "null"] }, timeoutMs: { type: "integer", minimum: 250, maximum: 120000 }, maxOutputBytes: { type: "integer", minimum: 1024, maximum: 2000000 }, allowPrivateNetwork: { type: "boolean" },
+    actions: {
+      type: "array", minItems: 1, maxItems: 10,
+      items: {
+        type: "object", additionalProperties: false,
+        properties: {
+          name: { type: "string", pattern: "^[a-z][a-z0-9_-]*$" }, mode: { type: "string", enum: ["read"] }, inputType: { type: "string", enum: ["string", "slug", "path", "url"] },
+          description: { type: "string", minLength: 1 }, exampleTarget: { type: "string", minLength: 1 }, args: { type: "array", minItems: 1, items: { type: "string", minLength: 1 } }, targetPattern: { type: "string", minLength: 1 },
+        },
+        required: ["name", "mode", "inputType", "description", "exampleTarget", "args", "targetPattern"],
+      },
+    },
   },
-  required: ["id", "name", "description", "enabled", "aliases", "triggers", "type", "adapter", "timeoutMs", "maxOutputBytes", "allowPrivateNetwork", "actions"],
+  required: ["id", "name", "description", "enabled", "aliases", "triggers", "type", "command", "adapter", "timeoutMs", "maxOutputBytes", "allowPrivateNetwork", "actions"],
 } as const;
 
 const classificationJsonSchema = {
@@ -214,6 +227,39 @@ function assertSafeDraft(value: unknown): void {
   }
 }
 
+function normalizeToolDraft(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const draft = { ...value } as Record<string, unknown>;
+  if (Array.isArray(draft.actions)) {
+    draft.actions = Object.fromEntries(draft.actions.flatMap((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+      const { name, ...action } = entry as Record<string, unknown>;
+      return typeof name === "string" ? [[name, action]] : [];
+    }));
+  }
+  if (draft.command === null) delete draft.command;
+  if (draft.adapter === null) delete draft.adapter;
+  if (draft.type === "cli" && draft.command === "codex") {
+    const proposedAsk = draft.actions && typeof draft.actions === "object" && !Array.isArray(draft.actions)
+      ? (draft.actions as Record<string, unknown>).ask
+      : undefined;
+    const action = proposedAsk && typeof proposedAsk === "object" && !Array.isArray(proposedAsk) ? proposedAsk as Record<string, unknown> : {};
+    delete draft.adapter;
+    draft.timeoutMs = 120_000;
+    draft.actions = {
+      ask: {
+        mode: "read",
+        inputType: "string",
+        description: typeof action.description === "string" && action.description.trim() ? action.description : "Ask Codex a question through its non-interactive CLI.",
+        exampleTarget: typeof action.exampleTarget === "string" && action.exampleTarget.trim() ? action.exampleTarget : "Explain this project in one paragraph",
+        args: ["exec", "--ephemeral", "--sandbox", "read-only", "{target}"],
+        targetPattern: "^[\\s\\S]{1,10000}$",
+      },
+    };
+  }
+  return draft;
+}
+
 export class ConfigurationAssistant {
   constructor(readonly provider: AssistantProvider) {}
 
@@ -230,7 +276,7 @@ export class ConfigurationAssistant {
   }
 
   async proposeTool(request: string): Promise<ToolDefinition> {
-    const value = this.parse(await this.provider.complete("tool", request));
+    const value = normalizeToolDraft(this.parse(await this.provider.complete("tool", request)));
     assertSafeDraft(value);
     return toolDefinitionSchema.parse({ ...(value as object), enabled: false });
   }
